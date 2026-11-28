@@ -1,0 +1,45 @@
+{
+  "name": "daily-life-hub",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "predev": "npm run db:ensure --silent",
+    "dev": "next dev",
+    "build": "next build",
+    "prestart": "npm run db:ensure --silent",
+    "start": "next start",
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
+    "db:ensure": "tsx --env-file-if-exists=.env.local scripts/seed.ts --if-missing"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "next": "16.4.6",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.4.6",
+    "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.2.0": false,
+    "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=20.9"
+  }
+}
