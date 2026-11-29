@@ -30,6 +30,14 @@ describe("decideAccess (the rules)", () => {
     expect(decideAccess("/recommendations", "you@example.com", ALLOWED)).toEqual({ type: "allow" });
     expect(decideAccess("/login", "demo@example.com", ALLOWED)).toEqual({ type: "redirect", to: "/" });
   });
+
+  it("protects the new pages and the .ics download, but lets calendar apps reach the token-checked feed", () => {
+    expect(decideAccess("/places", null, ALLOWED)).toEqual({ type: "redirect", to: "/login?next=%2Fplaces" });
+    expect(decideAccess("/settings", null, ALLOWED)).toEqual({ type: "redirect", to: "/login?next=%2Fsettings" });
+    expect(decideAccess("/api/calendar/export", null, ALLOWED).type).toBe("redirect");
+    expect(decideAccess("/api/calendar/feed/some-secret-token", null, ALLOWED)).toEqual({ type: "allow" });
+    expect(decideAccess("/api/calendar/feedback", null, ALLOWED).type).toBe("redirect");
+  });
 });
 
 describe("allowed email list", () => {

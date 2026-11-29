@@ -6,6 +6,7 @@ export const CATEGORIES = [
   { id: "birthday", label: "Birthdays", icon: "🎂", color: "bg-pink-50 text-pink-700 border-pink-200", dot: "bg-pink-500" },
   { id: "groceries", label: "Groceries", icon: "🛒", color: "bg-lime-50 text-lime-700 border-lime-200", dot: "bg-lime-500" },
   { id: "friends", label: "Friends Meetups", icon: "👯", color: "bg-amber-50 text-amber-700 border-amber-200", dot: "bg-amber-500" },
+  { id: "meal", label: "Home Cooking", icon: "🍳", color: "bg-yellow-50 text-yellow-800 border-yellow-200", dot: "bg-yellow-500" },
   { id: "dinner", label: "Dinner Reservations", icon: "🍽️", color: "bg-orange-50 text-orange-700 border-orange-200", dot: "bg-orange-500" },
   { id: "bills", label: "Pay Bills", icon: "💳", color: "bg-red-50 text-red-700 border-red-200", dot: "bg-red-500" },
   { id: "medical", label: "Medical Appointments", icon: "🩺", color: "bg-teal-50 text-teal-700 border-teal-200", dot: "bg-teal-500" },

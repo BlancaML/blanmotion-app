@@ -1,5 +1,6 @@
 // Daily Habits & Routines ("/habits").
 
+import Link from "next/link";
 import { AddHabitForm } from "@/components/AddHabitForm";
 import { HabitCheck } from "@/components/HabitCheck";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -76,15 +77,23 @@ export default async function HabitsPage() {
                     {h.streak > 0 ? `🔥 ${h.streak}` : <span className="text-stone-300">—</span>}
                   </div>
 
-                  <form action={archiveHabitAction}>
-                    <input type="hidden" name="habitId" value={h.id} />
-                    <SubmitButton
-                      title={`Archive ${h.name}`}
-                      className="rounded-md px-2 py-1 text-xs text-stone-400 opacity-0 group-hover:opacity-100 hover:bg-stone-100 hover:text-stone-700 focus:opacity-100"
+                  <div className="flex items-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                    <Link
+                      href={`/habits/${h.id}/edit`}
+                      className="rounded-md px-2 py-1 text-xs text-stone-500 hover:bg-stone-100 hover:text-stone-800"
                     >
-                      Archive
-                    </SubmitButton>
-                  </form>
+                      Edit
+                    </Link>
+                    <form action={archiveHabitAction}>
+                      <input type="hidden" name="habitId" value={h.id} />
+                      <SubmitButton
+                        title={`Archive ${h.name} (keeps its history and points)`}
+                        className="rounded-md px-2 py-1 text-xs text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+                      >
+                        Archive
+                      </SubmitButton>
+                    </form>
+                  </div>
                 </li>
               ))}
             </ul>

@@ -1,10 +1,25 @@
 // One calendar item: check box, time, title, category, location and notes.
 
+import Link from "next/link";
 import { deletePlannerItemAction, togglePlannerItemAction } from "@/app/(app)/actions";
 import type { PlannerItem } from "@/lib/data/types";
+import { isGoogleMapsUrl } from "@/lib/places";
 import { PLANNER_ITEM_POINTS } from "@/lib/points";
 import { CategoryBadge } from "./ui";
 import { SubmitButton } from "./SubmitButton";
+
+/** Show Google Maps links in notes as a short "Map ↗" link; everything else stays plain text. */
+function renderNotes(notes: string) {
+  return notes.split(/(https:\/\/\S+)/).map((part, i) =>
+    isGoogleMapsUrl(part) ? (
+      <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 hover:underline">
+        Open in Maps ↗
+      </a>
+    ) : (
+      part.replace(/Map:\s*$/, "")
+    ),
+  );
+}
 
 export function PlannerItemRow({ item, showDelete = false }: { item: PlannerItem; showDelete?: boolean }) {
   const time = item.startTime ? `${item.startTime}${item.endTime ? `–${item.endTime}` : ""}` : "Any time";
@@ -31,18 +46,28 @@ export function PlannerItemRow({ item, showDelete = false }: { item: PlannerItem
           <span className="tabular-nums">{time}</span>
           {item.location && <> · 📍 {item.location}</>}
         </p>
-        {item.notes && <p className="mt-0.5 text-xs text-stone-400">{item.notes}</p>}
+        {item.notes && <p className="mt-0.5 text-xs text-stone-400">{renderNotes(item.notes)}</p>}
       </div>
       {showDelete && (
-        <form action={deletePlannerItemAction}>
-          <input type="hidden" name="id" value={item.id} />
-          <SubmitButton
-            title="Delete"
-            className="rounded-md px-2 py-1 text-xs text-stone-400 opacity-0 group-hover:opacity-100 hover:bg-red-50 hover:text-red-600 focus:opacity-100"
+        // Always visible on phones (no hover there); revealed on hover on bigger screens.
+        <div className="flex shrink-0 items-center sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+          <Link
+            href={`/planner/${item.id}/edit`}
+            className="rounded-md px-2 py-1 text-xs text-stone-500 hover:bg-stone-100 hover:text-stone-800"
           >
-            Delete
-          </SubmitButton>
-        </form>
+            Edit
+          </Link>
+          <form action={deletePlannerItemAction}>
+            <input type="hidden" name="id" value={item.id} />
+            <SubmitButton
+              title="Delete"
+              confirm={`Delete “${item.title}”? This can't be undone.`}
+              className="rounded-md px-2 py-1 text-xs text-stone-400 hover:bg-red-50 hover:text-red-600"
+            >
+              Delete
+            </SubmitButton>
+          </form>
+        </div>
       )}
     </li>
   );

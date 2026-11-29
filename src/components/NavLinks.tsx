@@ -1,37 +1,47 @@
 "use client";
 
-// The navigation menu. It's a "client component" because it needs to know
-// which page you're on (to highlight it), which only the browser knows.
+// The navigation links (used in the left sidebar). It's a "client component" because it
+// needs to know which page you're on (to highlight it), which only the browser knows.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const LINKS = [
+export const MAIN_LINKS = [
   { href: "/", label: "Today", icon: "☀️" },
   { href: "/habits", label: "Habits", icon: "✅" },
   { href: "/planner", label: "Planner", icon: "🗓️" },
-  { href: "/recommendations", label: "Weekly ideas", icon: "💡" },
+  { href: "/places", label: "Places", icon: "📍" },
+  { href: "/recommendations", label: "Weekly Ideas", icon: "💡" },
 ];
 
-export function NavLinks() {
+export const SETTINGS_LINK = { href: "/settings", label: "Settings", icon: "⚙️" };
+
+export const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+
+export function NavItem({ link, onNavigate }: { link: (typeof MAIN_LINKS)[number]; onNavigate?: () => void }) {
   const pathname = usePathname();
+  const active = isActive(pathname, link.href);
   return (
-    <nav className="flex gap-1 overflow-x-auto">
-      {LINKS.map((link) => {
-        const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
-        return (
-          <Link
-            key={link.href}
-            href={link.href}
-            className={`flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-              active ? "bg-stone-900 text-white" : "text-stone-600 hover:bg-stone-200/70"
-            }`}
-          >
-            <span aria-hidden>{link.icon}</span>
-            {link.label}
-          </Link>
-        );
-      })}
+    <Link
+      href={link.href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
+        active ? "bg-stone-900 text-white shadow-sm" : "text-stone-600 hover:bg-stone-200/60 hover:text-stone-900"
+      }`}
+    >
+      <span aria-hidden className="w-5 text-center text-base">{link.icon}</span>
+      <span className="whitespace-nowrap">{link.label}</span>
+    </Link>
+  );
+}
+
+export function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <nav aria-label="Main" className="space-y-1">
+      {MAIN_LINKS.map((link) => (
+        <NavItem key={link.href} link={link} onNavigate={onNavigate} />
+      ))}
     </nav>
   );
 }

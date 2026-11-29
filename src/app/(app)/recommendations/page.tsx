@@ -1,10 +1,13 @@
-// Weekly Recommendations ("/recommendations"): meals, books, places.
+// Weekly Ideas ("/recommendations"): meals with full recipes, "What's in my fridge", books and places.
 
+import { FridgePanel, MoreIdeasButton } from "@/components/FridgePanel";
+import { RecipeCard } from "@/components/Recipes";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
 import { formatShort, startOfWeek } from "@/lib/dates";
 import type { Recommendation, RecommendationKind } from "@/lib/data/types";
+import { recipeFor } from "@/lib/services/meals";
 import { KIND_INFO, getWeeklyPicks } from "@/lib/services/recommendations";
 import { planVisitAction, shuffleAction, toggleFavoriteAction } from "../actions";
 
@@ -50,14 +53,39 @@ function RecCard({ rec }: { rec: Recommendation }) {
 
 export default async function RecommendationsPage() {
   const { user, store, today } = await getAppContext();
-  const picks = await getWeeklyPicks(store, user.id);
-  const kinds: RecommendationKind[] = ["meal", "book", "place"];
+  const [picks, fridge, settings] = await Promise.all([
+    getWeeklyPicks(store, user.id),
+    store.listFridgeItems(user.id),
+    store.getSettings(user.id),
+  ]);
+  const kinds: RecommendationKind[] = ["book", "place"];
 
   return (
     <>
       <PageHeader title="Weekly ideas" subtitle={`This week's picks · week of ${formatShort(startOfWeek(today))}`} />
 
       <div className="space-y-6">
+        <Card title="Meals for the week" icon="🍽️" action={<MoreIdeasButton provider={settings.llmProvider} />}>
+          {picks.meal.length === 0 ? (
+            <EmptyState>No meal ideas yet. Press “Get More Recommendations”.</EmptyState>
+          ) : (
+            <ul className="grid gap-3 md:grid-cols-3">
+              {picks.meal.map((rec) => {
+                const recipe = recipeFor(rec);
+                return recipe ? (
+                  <RecipeCard key={rec.id} recipe={recipe} fridge={fridge} today={today} corner={<FavoriteButton rec={rec} />} />
+                ) : (
+                  <RecCard key={rec.id} rec={rec} />
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+
+        <Card title="What's in my fridge" icon="🧊">
+          <FridgePanel fridge={fridge} today={today} provider={settings.llmProvider} />
+        </Card>
+
         {kinds.map((kind) => (
           <Card
             key={kind}

@@ -2,25 +2,32 @@
 
 // "Server actions": functions that run on the server when you press a button
 // or submit a form. Each one checks you're allowed in (getAppContext) first.
+// Places, the concierge and settings have their own action files next to their pages.
 
-import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getAppContext } from "@/lib/app-context";
+import { safeNextPath } from "@/lib/auth/access";
 import { isValidISODate } from "@/lib/dates";
 import type { RecommendationKind } from "@/lib/data/types";
-import { setHabitDone, validateNewHabit } from "@/lib/services/habits";
-import { setPlannerItemDone, validateNewPlannerItem } from "@/lib/services/planner";
+import { deleteHabit, setHabitDone, updateHabit, validateNewHabit } from "@/lib/services/habits";
+import {
+  deletePlannerItem,
+  setPlannerItemDone,
+  updatePlannerItem,
+  validateNewPlannerItem,
+} from "@/lib/services/planner";
 import { planVisit, shufflePicks, toggleFavorite } from "@/lib/services/recommendations";
+import { fieldsOf, idFrom, refreshAll, type FormState } from "./action-helpers";
 
-export type FormState = { ok: boolean; message: string } | null;
+export type { FormState } from "./action-helpers";
 
-/** Re-render every page so points, streaks and lists update everywhere. */
-const refreshAll = () => revalidatePath("/", "layout");
-
-const idFrom = (form: FormData, key = "id") => {
-  const id = Number(form.get(key));
-  if (!Number.isInteger(id) || id <= 0) throw new Error(`Invalid ${key}`);
-  return id;
-};
+const habitInput = (form: FormData) => ({
+  name: form.get("name"),
+  icon: form.get("icon"),
+  target: form.get("target"),
+  points: form.get("points"),
+  days: form.getAll("days"),
+});
 
 // ---------- Habits ----------
 
@@ -39,23 +46,34 @@ export async function toggleHabitAction(form: FormData) {
 
 export async function createHabitAction(_prev: FormState, form: FormData): Promise<FormState> {
   const { user, store } = await getAppContext();
-  const result = validateNewHabit({
-    name: form.get("name"),
-    icon: form.get("icon"),
-    target: form.get("target"),
-    points: form.get("points"),
-    days: form.getAll("days"),
-  });
+  const result = validateNewHabit(habitInput(form));
   if (!result.ok) return { ok: false, message: result.error };
   await store.insertHabit(user.id, result.value);
   refreshAll();
   return { ok: true, message: `Added “${result.value.name}”.` };
 }
 
+export async function updateHabitAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store, today } = await getAppContext();
+  const result = validateNewHabit(habitInput(form));
+  if (!result.ok) return { ok: false, message: result.error };
+  await updateHabit(store, user.id, idFrom(form, "habitId"), result.value, today);
+  refreshAll();
+  redirect("/habits");
+}
+
 export async function archiveHabitAction(form: FormData) {
   const { user, store } = await getAppContext();
   await store.archiveHabit(user.id, idFrom(form, "habitId"));
   refreshAll();
+  if (form.get("returnTo")) redirect(safeNextPath(form.get("returnTo")));
+}
+
+export async function deleteHabitAction(form: FormData) {
+  const { user, store, today } = await getAppContext();
+  await deleteHabit(store, user.id, idFrom(form, "habitId"), today);
+  refreshAll();
+  redirect("/habits");
 }
 
 // ---------- Planner ----------
@@ -68,17 +86,27 @@ export async function togglePlannerItemAction(form: FormData) {
 
 export async function createPlannerItemAction(_prev: FormState, form: FormData): Promise<FormState> {
   const { user, store } = await getAppContext();
-  const result = validateNewPlannerItem(Object.fromEntries(form));
+  const result = validateNewPlannerItem(fieldsOf(form));
   if (!result.ok) return { ok: false, message: result.error };
   await store.insertPlannerItem(user.id, result.value);
   refreshAll();
   return { ok: true, message: `Added “${result.value.title}”.` };
 }
 
+export async function updatePlannerItemAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store } = await getAppContext();
+  const result = validateNewPlannerItem(fieldsOf(form));
+  if (!result.ok) return { ok: false, message: result.error };
+  const item = await updatePlannerItem(store, user.id, idFrom(form), result.value);
+  refreshAll();
+  redirect(`/planner?date=${item.date}`);
+}
+
 export async function deletePlannerItemAction(form: FormData) {
   const { user, store } = await getAppContext();
-  await store.deletePlannerItem(user.id, idFrom(form));
+  await deletePlannerItem(store, user.id, idFrom(form));
   refreshAll();
+  if (form.get("returnTo")) redirect(safeNextPath(form.get("returnTo")));
 }
 
 // ---------- Recommendations ----------

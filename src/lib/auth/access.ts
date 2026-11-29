@@ -7,8 +7,12 @@ export type AccessDecision = { type: "allow" } | { type: "redirect"; to: string 
 
 /** Pages anyone can open, even when signed out. */
 const PUBLIC_PATHS = ["/login", "/blocked"];
-/** Sign-in / sign-out endpoints must always be reachable. */
-const PUBLIC_PREFIXES = ["/api/auth/"];
+/**
+ * Always reachable:
+ * - sign-in / sign-out endpoints;
+ * - the calendar feed, which calendar apps open without a cookie. It checks its own secret token.
+ */
+const PUBLIC_PREFIXES = ["/api/auth/", "/api/calendar/feed/"];
 
 export function decideAccess(pathname: string, email: string | null, allowed: string[]): AccessDecision {
   if (PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))) return { type: "allow" };

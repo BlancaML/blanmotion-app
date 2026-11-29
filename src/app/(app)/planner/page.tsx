@@ -3,6 +3,8 @@
 
 import Link from "next/link";
 import { AddPlannerItemForm } from "@/components/AddPlannerItemForm";
+import { ConciergePanel } from "@/components/ConciergePanel";
+import { LLM_PROVIDERS, hasServerKey } from "@/lib/integrations/llm";
 import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
@@ -65,10 +67,25 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
   ]);
 
   const itemsByDay = new Map(groupByDate(monthItems));
+  const [settings, reservations] = await Promise.all([
+    store.getSettings(user.id),
+    store.listPlannerItems(user.id, { from: today, to: addDays(today, 60), category: "dinner", done: false }),
+  ]);
+  const ask = one(params.ask)?.slice(0, 500);
 
   return (
     <>
-      <PageHeader title="Life planner" subtitle="Appointments, birthdays, bills, plans and trips — all in one calendar." />
+      <PageHeader title="Life planner" subtitle="Appointments, birthdays, bills, plans and trips — all in one calendar.">
+        <div className="flex flex-wrap gap-2 text-sm">
+          {/* A plain <a> (not <Link>) so the browser downloads the file. */}
+          <a href="/api/calendar/export" className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50">
+            ⬇️ Export .ics
+          </a>
+          <Link href="/settings#calendar" className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50">
+            🔗 Sync with Apple / Google Calendar
+          </Link>
+        </div>
+      </PageHeader>
 
       {/* Category filters */}
       <div className="mb-6 flex flex-wrap gap-1.5">
@@ -93,8 +110,8 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
         ))}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+      <div className="grid gap-6 xl:grid-cols-3">
+        <div className="space-y-6 xl:col-span-2">
           {/* Month calendar */}
           <Card
             title={formatMonth(year, month)}
@@ -186,6 +203,33 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
         </div>
 
         <div className="space-y-6">
+          <div id="concierge" className="scroll-mt-24">
+            <Card title="AI dinner concierge" icon="🤖">
+              <ConciergePanel
+                provider={settings.llmProvider}
+                // Only yes/no about keys is sent to the browser, never the key itself.
+                providers={LLM_PROVIDERS.map((p) => ({
+                  id: p.id,
+                  shortLabel: p.shortLabel,
+                  hasServerKey: hasServerKey(p.id),
+                }))}
+                initialRequest={ask}
+              />
+            </Card>
+          </div>
+
+          <Card title="Upcoming reservations" icon="🍽️">
+            {reservations.length === 0 ? (
+              <EmptyState>No dinner plans yet. Ask the concierge above!</EmptyState>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {reservations.slice(0, 5).map((item) => (
+                  <PlannerItemRow key={item.id} item={item} showDelete />
+                ))}
+              </ul>
+            )}
+          </Card>
+
           <Card title={selected === today ? "Today" : formatLong(selected)} icon="📌">
             {dayItems.length === 0 ? (
               <EmptyState>Nothing on this day{cat ? " in this category" : ""}.</EmptyState>

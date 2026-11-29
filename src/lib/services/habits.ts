@@ -79,6 +79,36 @@ export async function setHabitDone(
   return { pointsChange: after - before };
 }
 
+/**
+ * Change a habit's name, icon, goal, points or days.
+ * Points already earned keep their old value; new check-offs use the new value.
+ */
+export async function updateHabit(
+  store: DataStore,
+  userId: string,
+  habitId: number,
+  habit: NewHabit,
+  today: ISODate,
+) {
+  const updated = await store.updateHabit(userId, habitId, habit);
+  if (!updated) throw new Error("Habit not found");
+  // Changing the days can change whether today is a "perfect day".
+  await syncPerfectDayBonus(store, userId, today);
+  return updated;
+}
+
+/**
+ * Delete a habit completely: the habit, its check-offs and the points it earned.
+ * (Archiving instead keeps the history and points.)
+ */
+export async function deleteHabit(store: DataStore, userId: string, habitId: number, today: ISODate) {
+  const deleted = await store.deleteHabit(userId, habitId);
+  if (!deleted) return false;
+  await store.removePointsByPrefix(userId, `habit:${habitId}:`);
+  await syncPerfectDayBonus(store, userId, today);
+  return true;
+}
+
 /** Give (or take back) the bonus for finishing every habit that's due on `date`. */
 async function syncPerfectDayBonus(store: DataStore, userId: string, date: ISODate) {
   const habits = await store.listHabits(userId);

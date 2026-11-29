@@ -7,6 +7,19 @@ import type { DataStore, NewPlannerItem } from "../data/types";
 
 const plannerRefKey = (id: number) => `planner:${id}`;
 
+/** Edit an item. Its done/not-done state and any points it earned stay as they are. */
+export async function updatePlannerItem(store: DataStore, userId: string, itemId: number, item: NewPlannerItem) {
+  const updated = await store.updatePlannerItem(userId, itemId, item);
+  if (!updated) throw new Error("Planner item not found");
+  return updated;
+}
+
+/** Delete an item and take back the points it earned, as if it never existed. */
+export async function deletePlannerItem(store: DataStore, userId: string, itemId: number) {
+  await store.deletePlannerItem(userId, itemId);
+  await store.removePoints(userId, plannerRefKey(itemId));
+}
+
 export async function setPlannerItemDone(
   store: DataStore,
   userId: string,

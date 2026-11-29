@@ -8,8 +8,12 @@ import path from "node:path";
 import type { CategoryId } from "../categories";
 import type { ISODate } from "../dates";
 import { DEFAULT_QUOTES } from "./defaults";
+import { guessLocation, regionForCountry } from "../geo";
+import { validateRecipe, type Recipe } from "../recipes";
 import type {
+  BookingPlatform,
   DataStore,
+  PriceRange,
   Habit,
   HabitLog,
   NewHabit,
@@ -17,10 +21,18 @@ import type {
   NewPointsEntry,
   NewRecommendation,
   PlannerItem,
+  NewSavedPlace,
+  PlaceCategory,
+  PlaceFilter,
+  PlaceLocation,
   PointsEntry,
   Quote,
   Recommendation,
   RecommendationKind,
+  SavedPlace,
+  SettingsPatch,
+  UserSettings,
+  LlmProviderId,
 } from "./types";
 
 // The table definitions. "IF NOT EXISTS" means it's safe to run every start-up.
@@ -69,7 +81,16 @@ CREATE TABLE IF NOT EXISTS recommendations (
   tag           TEXT,
   favorite      INTEGER NOT NULL DEFAULT 0,
   shown         INTEGER NOT NULL DEFAULT 0,
-  last_shown_at TEXT
+  last_shown_at TEXT,
+  recipe_json   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS fridge_items (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, name COLLATE NOCASE)
 );
 
 CREATE TABLE IF NOT EXISTS points_ledger (
@@ -91,7 +112,39 @@ CREATE TABLE IF NOT EXISTS quotes (
   mood   TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS saved_places (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         TEXT    NOT NULL,
+  name            TEXT    NOT NULL,
+  region          TEXT,
+  country         TEXT,
+  city            TEXT    NOT NULL,
+  category        TEXT    NOT NULL,
+  rating          INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+  notes           TEXT,
+  maps_url        TEXT,
+  google_place_id TEXT,
+  price_range     TEXT,
+  booking_platform TEXT,
+  booking_url     TEXT,
+  phone           TEXT,
+  email           TEXT,
+  created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS user_settings (
+  user_id            TEXT    PRIMARY KEY,
+  llm_provider       TEXT    NOT NULL DEFAULT 'demo',
+  alert_in_app       INTEGER NOT NULL DEFAULT 1,
+  alert_browser      INTEGER NOT NULL DEFAULT 0,
+  alert_email_digest INTEGER NOT NULL DEFAULT 0,
+  alert_days_ahead   INTEGER NOT NULL DEFAULT 7,
+  calendar_token     TEXT    UNIQUE,
+  updated_at         TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_habits_user ON habits (user_id);
+CREATE INDEX IF NOT EXISTS idx_places_user_city ON saved_places (user_id, city);
 CREATE INDEX IF NOT EXISTS idx_logs_user_date ON habit_logs (user_id, date);
 CREATE INDEX IF NOT EXISTS idx_planner_user_date ON planner_items (user_id, date);
 CREATE INDEX IF NOT EXISTS idx_recs_user ON recommendations (user_id, kind);
@@ -138,7 +191,17 @@ const toRecommendation = (r: Row): Recommendation => ({
   favorite: r.favorite === 1,
   shown: r.shown === 1,
   lastShownAt: (r.last_shown_at as string | null) ?? null,
+  recipe: parseRecipe(r.recipe_json),
 });
+
+function parseRecipe(json: unknown): Recipe | null {
+  if (typeof json !== "string" || !json) return null;
+  try {
+    return validateRecipe(JSON.parse(json));
+  } catch {
+    return null;
+  }
+}
 
 const toPointsEntry = (r: Row): PointsEntry => ({
   id: r.id as number,
@@ -150,6 +213,74 @@ const toPointsEntry = (r: Row): PointsEntry => ({
   date: r.date as ISODate,
   createdAt: r.created_at as string,
 });
+
+const toPlace = (r: Row): SavedPlace => ({
+  id: r.id as number,
+  userId: r.user_id as string,
+  name: r.name as string,
+  region: (r.region as string | null) ?? null,
+  country: (r.country as string | null) ?? null,
+  city: r.city as string,
+  category: r.category as PlaceCategory,
+  rating: r.rating as number,
+  notes: (r.notes as string | null) ?? null,
+  mapsUrl: (r.maps_url as string | null) ?? null,
+  googlePlaceId: (r.google_place_id as string | null) ?? null,
+  bookingPlatform: (r.booking_platform as BookingPlatform | null) ?? null,
+  bookingUrl: (r.booking_url as string | null) ?? null,
+  phone: (r.phone as string | null) ?? null,
+  email: (r.email as string | null) ?? null,
+  priceRange: (r.price_range as PriceRange | null) ?? null,
+  createdAt: r.created_at as string,
+});
+
+const placeValues = (p: NewSavedPlace) =>
+  [
+    p.name, p.region, p.country, p.city, p.category, p.rating, p.notes, p.mapsUrl,
+    p.googlePlaceId, p.bookingPlatform, p.bookingUrl, p.phone, p.email, p.priceRange ?? null,
+  ] as const;
+
+export const DEFAULT_SETTINGS: Omit<UserSettings, "userId"> = {
+  llmProvider: "demo",
+  alertInApp: true,
+  alertBrowser: false,
+  alertEmailDigest: false,
+  alertDaysAhead: 7,
+  calendarToken: null,
+};
+
+const toSettings = (r: Row): UserSettings => ({
+  userId: r.user_id as string,
+  llmProvider: r.llm_provider as LlmProviderId,
+  alertInApp: r.alert_in_app === 1,
+  alertBrowser: r.alert_browser === 1,
+  alertEmailDigest: r.alert_email_digest === 1,
+  alertDaysAhead: r.alert_days_ahead as number,
+  calendarToken: (r.calendar_token as string | null) ?? null,
+});
+
+/**
+ * Fill in country + region for places that don't have them yet, from the city
+ * (Barcelona → Spain / Europe) or from the country (Japan → Asia).
+ * Places in cities we don't recognise are left as they are; you can add the country by editing them.
+ * Returns how many places were updated.
+ */
+export function backfillPlaceLocations(db: Database.Database): number {
+  const rows = db
+    .prepare("SELECT id, city, country FROM saved_places WHERE country IS NULL OR region IS NULL")
+    .all() as { id: number; city: string; country: string | null }[];
+  const update = db.prepare("UPDATE saved_places SET country = ?, region = ? WHERE id = ?");
+  let changed = 0;
+  for (const row of rows) {
+    const guess = guessLocation(row.city);
+    const country = row.country ?? guess?.country ?? null;
+    const region = regionForCountry(country) ?? (country === guess?.country ? guess?.region : null) ?? null;
+    if (country === row.country && !region) continue; // nothing new to add
+    update.run(country, region, row.id);
+    changed++;
+  }
+  return changed;
+}
 
 export class SqliteStore implements DataStore {
   readonly db: Database.Database;
@@ -163,7 +294,29 @@ export class SqliteStore implements DataStore {
     this.db.pragma("journal_mode = WAL");
     this.db.pragma("foreign_keys = ON");
     this.db.exec(SCHEMA_SQL);
+    this.migrate();
     this.ensureQuotes();
+  }
+
+  /**
+   * Safe upgrades for databases made by an older version of the app.
+   * Only ever ADDS columns (never drops or rewrites data), and runs in one transaction,
+   * so an old data/dev.db keeps all its places and just gains the new fields.
+   */
+  private migrate() {
+    const columns = new Set(
+      (this.db.prepare("PRAGMA table_info(saved_places)").all() as { name: string }[]).map((c) => c.name),
+    );
+    const addColumn = (name: string) => {
+      if (!columns.has(name)) this.db.exec(`ALTER TABLE saved_places ADD COLUMN ${name} TEXT`);
+    };
+    this.db.transaction(() => {
+      for (const name of ["region", "country", "booking_platform", "booking_url", "phone", "email", "price_range"]) addColumn(name);
+      const recColumns = (this.db.prepare("PRAGMA table_info(recommendations)").all() as { name: string }[]).map((c) => c.name);
+      if (!recColumns.includes("recipe_json")) this.db.exec("ALTER TABLE recommendations ADD COLUMN recipe_json TEXT");
+      backfillPlaceLocations(this.db);
+      this.db.exec("CREATE INDEX IF NOT EXISTS idx_places_user_geo ON saved_places (user_id, region, country, city)");
+    })();
   }
 
   private ensureQuotes() {
@@ -201,6 +354,22 @@ export class SqliteStore implements DataStore {
 
   async archiveHabit(userId: string, habitId: number) {
     this.db.prepare("UPDATE habits SET archived = 1 WHERE user_id = ? AND id = ?").run(userId, habitId);
+  }
+
+  async updateHabit(userId: string, habitId: number, h: NewHabit) {
+    this.db
+      .prepare(
+        `UPDATE habits SET name = ?, icon = ?, target = ?, points = ?, days_of_week = ?
+         WHERE user_id = ? AND id = ?`,
+      )
+      .run(h.name, h.icon, h.target, h.points, h.daysOfWeek, userId, habitId);
+    return this.getHabit(userId, habitId);
+  }
+
+  async deleteHabit(userId: string, habitId: number) {
+    // Check-offs are removed automatically ("ON DELETE CASCADE").
+    const info = this.db.prepare("DELETE FROM habits WHERE user_id = ? AND id = ?").run(userId, habitId);
+    return info.changes > 0;
   }
 
   // ---------- Habit logs ----------
@@ -294,8 +463,155 @@ export class SqliteStore implements DataStore {
       .run(done ? 1 : 0, userId, id);
   }
 
+  async updatePlannerItem(userId: string, id: number, item: NewPlannerItem) {
+    this.db
+      .prepare(
+        `UPDATE planner_items
+         SET title = ?, category = ?, date = ?, start_time = ?, end_time = ?, location = ?, notes = ?
+         WHERE user_id = ? AND id = ?`,
+      )
+      .run(item.title, item.category, item.date, item.startTime, item.endTime, item.location, item.notes, userId, id);
+    return this.getPlannerItem(userId, id);
+  }
+
   async deletePlannerItem(userId: string, id: number) {
     this.db.prepare("DELETE FROM planner_items WHERE user_id = ? AND id = ?").run(userId, id);
+  }
+
+  // ---------- Saved places ----------
+
+  async listPlaces(userId: string, filter: PlaceFilter = {}) {
+    const where = ["user_id = ?"];
+    const params: unknown[] = [userId];
+    if (filter.region) {
+      where.push("region = ? COLLATE NOCASE");
+      params.push(filter.region);
+    }
+    if (filter.country) {
+      where.push("country = ? COLLATE NOCASE");
+      params.push(filter.country);
+    }
+    if (filter.city) {
+      where.push("city = ? COLLATE NOCASE");
+      params.push(filter.city);
+    }
+    if (filter.category) {
+      where.push("category = ?");
+      params.push(filter.category);
+    }
+    if (filter.minRating) {
+      where.push("rating >= ?");
+      params.push(filter.minRating);
+    }
+    const rows = this.db
+      .prepare(`SELECT * FROM saved_places WHERE ${where.join(" AND ")} ORDER BY rating DESC, name COLLATE NOCASE`)
+      .all(...params) as Row[];
+    return rows.map(toPlace);
+  }
+
+  async getPlace(userId: string, id: number) {
+    const row = this.db.prepare("SELECT * FROM saved_places WHERE user_id = ? AND id = ?").get(userId, id) as
+      | Row
+      | undefined;
+    return row ? toPlace(row) : null;
+  }
+
+  async insertPlace(userId: string, p: NewSavedPlace) {
+    const info = this.db
+      .prepare(
+        `INSERT INTO saved_places (user_id, name, region, country, city, category, rating, notes, maps_url,
+           google_place_id, booking_platform, booking_url, phone, email, price_range)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(userId, ...placeValues(p));
+    return (await this.getPlace(userId, Number(info.lastInsertRowid)))!;
+  }
+
+  async updatePlace(userId: string, id: number, p: NewSavedPlace) {
+    this.db
+      .prepare(
+        `UPDATE saved_places SET name = ?, region = ?, country = ?, city = ?, category = ?, rating = ?, notes = ?,
+           maps_url = ?, google_place_id = ?, booking_platform = ?, booking_url = ?, phone = ?, email = ?, price_range = ?
+         WHERE user_id = ? AND id = ?`,
+      )
+      .run(...placeValues(p), userId, id);
+    return this.getPlace(userId, id);
+  }
+
+  async deletePlace(userId: string, id: number) {
+    this.db.prepare("DELETE FROM saved_places WHERE user_id = ? AND id = ?").run(userId, id);
+  }
+
+  async listPlaceLocations(userId: string) {
+    return this.db
+      .prepare(
+        `SELECT MIN(region) AS region, MIN(country) AS country, MIN(city) AS city, COUNT(*) AS count
+         FROM saved_places WHERE user_id = ?
+         GROUP BY region COLLATE NOCASE, country COLLATE NOCASE, city COLLATE NOCASE
+         ORDER BY count DESC, city`,
+      )
+      .all(userId) as PlaceLocation[];
+  }
+
+  // ---------- Settings ----------
+
+  async getSettings(userId: string): Promise<UserSettings> {
+    const row = this.db.prepare("SELECT * FROM user_settings WHERE user_id = ?").get(userId) as Row | undefined;
+    return row ? toSettings(row) : { userId, ...DEFAULT_SETTINGS };
+  }
+
+  async updateSettings(userId: string, patch: SettingsPatch) {
+    const next = { ...(await this.getSettings(userId)), ...patch };
+    this.db
+      .prepare(
+        `INSERT INTO user_settings
+           (user_id, llm_provider, alert_in_app, alert_browser, alert_email_digest, alert_days_ahead, calendar_token, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+         ON CONFLICT (user_id) DO UPDATE SET
+           llm_provider = excluded.llm_provider,
+           alert_in_app = excluded.alert_in_app,
+           alert_browser = excluded.alert_browser,
+           alert_email_digest = excluded.alert_email_digest,
+           alert_days_ahead = excluded.alert_days_ahead,
+           calendar_token = excluded.calendar_token,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        userId,
+        next.llmProvider,
+        next.alertInApp ? 1 : 0,
+        next.alertBrowser ? 1 : 0,
+        next.alertEmailDigest ? 1 : 0,
+        next.alertDaysAhead,
+        next.calendarToken,
+      );
+    return this.getSettings(userId);
+  }
+
+  async findUserIdByCalendarToken(token: string) {
+    if (!token) return null;
+    const row = this.db.prepare("SELECT user_id FROM user_settings WHERE calendar_token = ?").get(token) as
+      | { user_id: string }
+      | undefined;
+    return row?.user_id ?? null;
+  }
+
+  // ---------- Fridge ----------
+
+  async listFridgeItems(userId: string) {
+    const rows = this.db
+      .prepare("SELECT name FROM fridge_items WHERE user_id = ? ORDER BY name COLLATE NOCASE")
+      .all(userId) as { name: string }[];
+    return rows.map((r) => r.name);
+  }
+
+  async addFridgeItem(userId: string, name: string) {
+    const info = this.db.prepare("INSERT OR IGNORE INTO fridge_items (user_id, name) VALUES (?, ?)").run(userId, name);
+    return info.changes > 0;
+  }
+
+  async removeFridgeItem(userId: string, name: string) {
+    this.db.prepare("DELETE FROM fridge_items WHERE user_id = ? AND name = ? COLLATE NOCASE").run(userId, name);
   }
 
   // ---------- Recommendations ----------
@@ -311,13 +627,13 @@ export class SqliteStore implements DataStore {
 
   async insertRecommendations(userId: string, items: NewRecommendation[]) {
     const insert = this.db.prepare(
-      `INSERT INTO recommendations (user_id, kind, title, description, tag, shown, last_shown_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO recommendations (user_id, kind, title, description, tag, shown, last_shown_at, recipe_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const now = new Date().toISOString();
     const insertAll = this.db.transaction((rows: NewRecommendation[]) => {
       for (const r of rows) {
-        insert.run(userId, r.kind, r.title, r.description, r.tag, r.shown ? 1 : 0, r.shown ? now : null);
+        insert.run(userId, r.kind, r.title, r.description, r.tag, r.shown ? 1 : 0, r.shown ? now : null, r.recipe ? JSON.stringify(r.recipe) : null);
       }
     });
     insertAll(items);
@@ -362,6 +678,13 @@ export class SqliteStore implements DataStore {
 
   async removePoints(userId: string, refKey: string) {
     this.db.prepare("DELETE FROM points_ledger WHERE user_id = ? AND ref_key = ?").run(userId, refKey);
+  }
+
+  async removePointsByPrefix(userId: string, prefix: string) {
+    // substr() instead of LIKE, so "_" and "%" in the prefix aren't treated as wildcards.
+    this.db
+      .prepare("DELETE FROM points_ledger WHERE user_id = ? AND substr(ref_key, 1, ?) = ?")
+      .run(userId, prefix.length, prefix);
   }
 
   async sumPoints(userId: string, opts: { from?: ISODate; to?: ISODate } = {}) {

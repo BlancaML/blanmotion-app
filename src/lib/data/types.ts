@@ -10,6 +10,7 @@
 
 import type { ISODate } from "../dates";
 import type { CategoryId } from "../categories";
+import type { Recipe } from "../recipes";
 
 export type Habit = {
   id: number;
@@ -58,10 +59,12 @@ export type Recommendation = {
   favorite: boolean;
   shown: boolean; // currently in "this week's picks"
   lastShownAt: string | null;
+  recipe: Recipe | null; // full recipe for meals written by an AI (catalogue meals are looked up by title)
 };
 
 export type NewRecommendation = Pick<Recommendation, "kind" | "title" | "description" | "tag"> & {
   shown?: boolean;
+  recipe?: Recipe | null;
 };
 
 export type PointsEntry = {
@@ -81,12 +84,76 @@ export type Mood = "calm" | "energized" | "focused" | "gentle";
 
 export type Quote = { id: number; text: string; author: string; mood: Mood };
 
+export type PlaceCategory = "restaurant" | "cafe" | "bar" | "sight" | "museum" | "park" | "beach" | "shop" | "other";
+
+export type PriceRange = "$" | "$$" | "$$$" | "$$$$";
+
+/** How a restaurant takes reservations. "phone" = no online booking (phone / email only). */
+export type BookingPlatform = "google" | "thefork" | "sevenrooms" | "phone";
+
+/** A restaurant or spot you've saved, with your own 1–5 star rating. */
+export type SavedPlace = {
+  id: number;
+  userId: string;
+  name: string;
+  region: string | null; // world region, e.g. "Europe" (see lib/geo.ts)
+  country: string | null; // e.g. "Spain"
+  city: string; // e.g. "Barcelona"
+  category: PlaceCategory;
+  rating: number; // 1–5, your personal rating
+  notes: string | null;
+  mapsUrl: string | null; // optional Google Maps link
+  googlePlaceId: string | null; // filled in when saved from Google Places (Phase 2)
+  priceRange: PriceRange | null; // "$" (cheap) … "$$$$" (special occasion)
+  bookingPlatform: BookingPlatform | null; // null = not known yet (treated like phone / email)
+  bookingUrl: string | null; // the restaurant's page on that platform, if you saved it
+  phone: string | null;
+  email: string | null;
+  createdAt: string;
+};
+
+export type NewSavedPlace = Pick<
+  SavedPlace,
+  | "name" | "region" | "country" | "city" | "category" | "rating" | "notes" | "mapsUrl" | "googlePlaceId"
+  | "bookingPlatform" | "bookingUrl" | "phone" | "email" | "priceRange"
+>;
+
+export type PlaceFilter = {
+  region?: string;
+  country?: string;
+  city?: string;
+  category?: PlaceCategory;
+  minRating?: number;
+};
+
+/** One row per city you've saved places in, with its country and region. */
+export type PlaceLocation = { region: string | null; country: string | null; city: string; count: number };
+
+/** Which AI helps the dinner concierge. "demo" needs no key and never leaves your computer. */
+export type LlmProviderId = "demo" | "claude" | "openai" | "gemini";
+
+export type UserSettings = {
+  userId: string;
+  llmProvider: LlmProviderId;
+  alertInApp: boolean; // the 🔔 menu in the header
+  alertBrowser: boolean; // pop-up notifications from the browser
+  alertEmailDigest: boolean; // a daily email summary (preview only in Phase 1)
+  alertDaysAhead: number; // how far ahead reminders look
+  calendarToken: string | null; // secret part of the calendar feed address
+};
+
+export type SettingsPatch = Partial<Omit<UserSettings, "userId">>;
+
 export interface DataStore {
   // Habits
   listHabits(userId: string, opts?: { includeArchived?: boolean }): Promise<Habit[]>;
   getHabit(userId: string, habitId: number): Promise<Habit | null>;
   insertHabit(userId: string, habit: NewHabit): Promise<Habit>;
   archiveHabit(userId: string, habitId: number): Promise<void>;
+  /** Returns the updated habit, or null if it doesn't exist (or isn't yours). */
+  updateHabit(userId: string, habitId: number, habit: NewHabit): Promise<Habit | null>;
+  /** Deletes the habit and its check-offs. Returns true if something was deleted. */
+  deleteHabit(userId: string, habitId: number): Promise<boolean>;
 
   // Habit check-offs (one row = "habit X was done on date Y")
   listHabitLogs(userId: string, range: { from: ISODate; to: ISODate }): Promise<HabitLog[]>;
@@ -103,7 +170,29 @@ export interface DataStore {
   getPlannerItem(userId: string, id: number): Promise<PlannerItem | null>;
   insertPlannerItem(userId: string, item: NewPlannerItem): Promise<PlannerItem>;
   setPlannerItemDone(userId: string, id: number, done: boolean): Promise<void>;
+  updatePlannerItem(userId: string, id: number, item: NewPlannerItem): Promise<PlannerItem | null>;
   deletePlannerItem(userId: string, id: number): Promise<void>;
+
+  // Saved places (sorted best-rated first)
+  listPlaces(userId: string, filter?: PlaceFilter): Promise<SavedPlace[]>;
+  getPlace(userId: string, id: number): Promise<SavedPlace | null>;
+  insertPlace(userId: string, place: NewSavedPlace): Promise<SavedPlace>;
+  updatePlace(userId: string, id: number, place: NewSavedPlace): Promise<SavedPlace | null>;
+  deletePlace(userId: string, id: number): Promise<void>;
+  /** How many places you've saved in each city (with its country and region), for the filters. */
+  listPlaceLocations(userId: string): Promise<PlaceLocation[]>;
+
+  // Settings (one row per user; defaults are returned if none saved yet)
+  getSettings(userId: string): Promise<UserSettings>;
+  updateSettings(userId: string, patch: SettingsPatch): Promise<UserSettings>;
+  /** Used by the calendar feed, which is opened by calendar apps without a sign-in cookie. */
+  findUserIdByCalendarToken(token: string): Promise<string | null>;
+
+  // What's in my fridge (ingredient names, A–Z)
+  listFridgeItems(userId: string): Promise<string[]>;
+  /** Returns true if added (false if it was already there, in any capitalisation). */
+  addFridgeItem(userId: string, name: string): Promise<boolean>;
+  removeFridgeItem(userId: string, name: string): Promise<void>;
 
   // Weekly recommendations
   listRecommendations(userId: string, kind?: RecommendationKind): Promise<Recommendation[]>;
@@ -118,6 +207,8 @@ export interface DataStore {
   /** Returns true if points were added (false if `refKey` was already used). */
   addPoints(userId: string, entry: NewPointsEntry): Promise<boolean>;
   removePoints(userId: string, refKey: string): Promise<void>;
+  /** Removes every entry whose key starts with `prefix` (e.g. "habit:3:"). */
+  removePointsByPrefix(userId: string, prefix: string): Promise<void>;
   sumPoints(userId: string, opts?: { from?: ISODate; to?: ISODate }): Promise<number>;
   listPoints(userId: string, opts?: { limit?: number }): Promise<PointsEntry[]>;
 

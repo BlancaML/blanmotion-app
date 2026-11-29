@@ -1,0 +1,92 @@
+"use server";
+
+// Weekly Ideas: the fridge, fresh meal ideas, recipes from your fridge, and adding meals / groceries.
+
+import { getAppContext } from "@/lib/app-context";
+import { resolveConciergeEngine } from "@/lib/integrations/llm";
+import { RECIPES, toRecipe, validateRecipe, type Recipe } from "@/lib/recipes";
+import { groceriesFor, mealToPlannerItem, moreMealIdeas, setFridgeItem, suggestFromFridge } from "@/lib/services/meals";
+import { refreshAll, type FormState } from "../action-helpers";
+
+/** The AI chosen in Settings / the concierge switcher, plus a browser-saved key if one was sent. */
+async function engineFor(form: FormData | null) {
+  const { user, store } = await getAppContext();
+  const settings = await store.getSettings(user.id);
+  const browserKey = form && typeof form.get("browserKey") === "string" ? String(form.get("browserKey")) : null;
+  return resolveConciergeEngine(null, settings.llmProvider, { browserKey });
+}
+
+/** A recipe sent back from the page: catalogue recipes are re-read from the catalogue, others are re-checked. */
+function recipeFrom(form: FormData): Recipe | null {
+  try {
+    const raw = JSON.parse(String(form.get("recipe") ?? "null")) as { id?: string; source?: string } | null;
+    const catalog = raw?.source === "catalog" ? RECIPES.find((r) => r.id === raw.id) : undefined;
+    return catalog ? toRecipe(catalog) : validateRecipe(raw, "ai");
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Fridge ----------
+
+export async function setFridgeItemAction(name: string, inFridge: boolean): Promise<FormState> {
+  const { user, store } = await getAppContext();
+  const result = await setFridgeItem(store, user.id, name, inFridge);
+  if (!result.ok) return { ok: false, message: result.error };
+  refreshAll();
+  return { ok: true, message: inFridge ? `Added ${result.name}.` : `Removed ${result.name}.` };
+}
+
+export async function addFridgeItemAction(_prev: FormState, form: FormData): Promise<FormState> {
+  return setFridgeItemAction(String(form.get("name") ?? ""), true);
+}
+
+// ---------- Ideas ----------
+
+export async function moreMealsAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store } = await getAppContext();
+  const { llm } = await engineFor(form);
+  const result = await moreMealIdeas(store, user.id, { llm });
+  refreshAll();
+  return { ok: true, message: result.message };
+}
+
+export type FridgeSuggestState =
+  | { ok: true; recipes: Recipe[]; notice: string | null; byAi: boolean }
+  | { ok: false; message: string }
+  | null;
+
+export async function suggestFromFridgeAction(_prev: FridgeSuggestState, form: FormData): Promise<FridgeSuggestState> {
+  const { user, store } = await getAppContext();
+  const fridge = await store.listFridgeItems(user.id);
+  const { llm } = await engineFor(form);
+  const result = await suggestFromFridge(fridge, { llm });
+  if (!result.ok) return { ok: false, message: result.message };
+  return { ok: true, recipes: result.recipes, notice: result.notice, byAi: result.engine !== "demo" };
+}
+
+// ---------- Planner + groceries ----------
+
+export async function addMealToPlannerAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store } = await getAppContext();
+  const recipe = recipeFrom(form);
+  if (!recipe) return { ok: false, message: "That recipe couldn't be read. Please try again." };
+  const result = mealToPlannerItem(recipe, { date: form.get("date"), time: form.get("time") });
+  if (!result.ok) return { ok: false, message: result.error };
+  await store.insertPlannerItem(user.id, result.value);
+  refreshAll();
+  return { ok: true, message: `Added “${recipe.title}” to your planner on ${result.value.date} at ${result.value.startTime}.` };
+}
+
+export async function addGroceriesAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store, today } = await getAppContext();
+  const recipe = recipeFrom(form);
+  if (!recipe) return { ok: false, message: "That recipe couldn't be read. Please try again." };
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(form.get("date"))) ? String(form.get("date")) : today;
+  const fridge = await store.listFridgeItems(user.id);
+  const { value, items } = groceriesFor(recipe, fridge, date);
+  if (items.length === 0) return { ok: true, message: "You already have everything for this recipe!" };
+  await store.insertPlannerItem(user.id, value);
+  refreshAll();
+  return { ok: true, message: `Added ${items.length} ${items.length === 1 ? "item" : "items"} to your grocery list for ${date}.` };
+}

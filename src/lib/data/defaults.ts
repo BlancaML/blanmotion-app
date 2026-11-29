@@ -1,5 +1,6 @@
 // Starter content every new user gets: habits, weekly ideas and quotes.
 
+import { RECIPES } from "../recipes";
 import type { Mood, NewHabit, NewRecommendation } from "./types";
 
 export const DEFAULT_HABITS: NewHabit[] = [
@@ -13,16 +14,8 @@ export const DEFAULT_HABITS: NewHabit[] = [
   { name: "Walk the Dog", icon: "🐕", target: "Morning & evening", points: 10, daysOfWeek: "0123456" },
 ];
 
-const meals: Omit<NewRecommendation, "kind">[] = [
-  { title: "Sheet-pan salmon & veggies", description: "One tray, 25 minutes: salmon, broccoli and sweet potato with lemon.", tag: "Quick" },
-  { title: "Chickpea & spinach curry", description: "Creamy coconut curry that's even better as tomorrow's lunch.", tag: "Vegetarian" },
-  { title: "Mediterranean quinoa bowl", description: "Quinoa, cucumber, tomato, olives, feta and a lemon-herb dressing.", tag: "Meal prep" },
-  { title: "Homemade pizza night", description: "Store-bought dough, your favourite toppings, 12 minutes in a hot oven.", tag: "Fun" },
-  { title: "Red lentil soup", description: "Lentils, carrot, cumin and a squeeze of lemon. Freezes well.", tag: "Budget" },
-  { title: "Chicken fajitas", description: "Peppers, onions and spiced chicken with warm tortillas.", tag: "Family" },
-  { title: "Shakshuka brunch", description: "Eggs poached in a spiced tomato and pepper sauce. Serve with bread.", tag: "Weekend" },
-  { title: "Pesto pasta with peas", description: "Pasta, pesto, frozen peas and parmesan — dinner in 15 minutes.", tag: "Quick" },
-];
+// Meals come from the recipe catalogue, so every meal idea has a full recipe.
+const meals: Omit<NewRecommendation, "kind">[] = RECIPES.map((r) => ({ title: r.title, description: r.description, tag: r.tag }));
 
 const books: Omit<NewRecommendation, "kind">[] = [
   { title: "Atomic Habits — James Clear", description: "Practical ideas for building small habits that add up.", tag: "Self-growth" },

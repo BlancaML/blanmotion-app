@@ -1,0 +1,123 @@
+// Google Places adapter (Places API "Text Search", new version), using plain fetch.
+// Turned on with PLACES_PROVIDER=google and GOOGLE_PLACES_API_KEY in .env.local (Phase 2).
+
+import type { PlaceCategory, PriceRange } from "../../data/types";
+import { canonicalCountry, regionForCountry } from "../../geo";
+import { PlacesError, type PlacesProvider, type PlaceSuggestion } from "./types";
+
+// Ask Google only for the fields we use (this also keeps the cost down).
+const FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.formattedAddress",
+  "places.rating",
+  "places.googleMapsUri",
+  "places.primaryType",
+  "places.userRatingCount",
+  "places.priceLevel",
+].join(",");
+
+const PRICE_LEVELS: Record<string, PriceRange> = {
+  PRICE_LEVEL_INEXPENSIVE: "$",
+  PRICE_LEVEL_MODERATE: "$$",
+  PRICE_LEVEL_EXPENSIVE: "$$$",
+  PRICE_LEVEL_VERY_EXPENSIVE: "$$$$",
+};
+
+type GooglePlace = {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  rating?: number;
+  googleMapsUri?: string;
+  primaryType?: string;
+  userRatingCount?: number;
+  priceLevel?: string;
+};
+
+export function categoryFromGoogleType(type: string | undefined): PlaceCategory {
+  if (!type) return "other";
+  if (type.includes("restaurant") || type === "meal_takeaway") return "restaurant";
+  if (type.includes("cafe") || type.includes("coffee") || type === "bakery") return "cafe";
+  if (type.includes("bar") || type === "night_club" || type === "pub") return "bar";
+  if (type.includes("museum") || type === "art_gallery") return "museum";
+  if (type.includes("park") || type === "garden") return "park";
+  if (type.includes("beach")) return "beach";
+  if (type.includes("store") || type.includes("market") || type === "shopping_mall") return "shop";
+  if (type.includes("tourist") || type.includes("landmark") || type.includes("monument")) return "sight";
+  return "other";
+}
+
+export class GooglePlacesProvider implements PlacesProvider {
+  readonly id = "google" as const;
+  readonly label = "Google Places";
+
+  constructor(private readonly opts: { apiKey: string; fetch?: typeof fetch }) {}
+
+  async search(query: string, opts: { city?: string } = {}): Promise<PlaceSuggestion[]> {
+    const doFetch = this.opts.fetch ?? fetch;
+    const textQuery = opts.city ? `${query} in ${opts.city}` : query;
+    let res: Response;
+    try {
+      res = await doFetch("https://places.googleapis.com/v1/places:searchText", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Goog-Api-Key": this.opts.apiKey,
+          "X-Goog-FieldMask": FIELD_MASK,
+        },
+        body: JSON.stringify({ textQuery }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new PlacesError("Couldn't reach Google Places. Check your internet connection.");
+    }
+    if (!res.ok) {
+      throw new PlacesError(
+        res.status === 403 || res.status === 401
+          ? "Google Places rejected the API key."
+          : "Google Places couldn't answer just now. Please try again in a moment.",
+      );
+    }
+    const data = (await res.json()) as { places?: GooglePlace[] };
+    return (data.places ?? []).slice(0, 8).map((p) => {
+      const country = countryFromAddress(p.formattedAddress);
+      return {
+        name: p.displayName?.text ?? "Unnamed place",
+        region: regionForCountry(country),
+        country,
+        city: opts.city ?? cityFromAddress(p.formattedAddress),
+        category: categoryFromGoogleType(p.primaryType),
+        // "japanese_restaurant" → "japanese restaurant", so cuisine matching works with Google results too.
+        description: p.primaryType ? p.primaryType.replace(/_/g, " ") : null,
+        address: p.formattedAddress ?? null,
+        mapsUrl: p.googleMapsUri ?? null,
+        googlePlaceId: p.id ?? null,
+        publicRating: p.rating ?? null,
+        reviewCount: p.userRatingCount ?? null,
+        priceRange: (p.priceLevel && PRICE_LEVELS[p.priceLevel]) || null,
+        // Phase 2: add "places.reservable,places.nationalPhoneNumber,places.websiteUri" to the field mask
+        // to fill these in (those fields cost more per request, so they're left out for now).
+        bookingPlatform: null,
+        bookingUrl: null,
+        phone: null,
+        email: null,
+      };
+    });
+  }
+}
+
+/** Best guess at the country from "Street 1, 08003 Barcelona, Spain" → "Spain" ("…, USA" → "United States"). */
+export function countryFromAddress(address: string | undefined): string | null {
+  const parts = (address ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return parts.length >= 2 ? canonicalCountry(parts[parts.length - 1]) : null;
+}
+
+/** Best guess at the city: "Street 1, 08003 Barcelona, Spain" → "Barcelona"; "1 Main St, New York, NY 10001, USA" → "New York". */
+export function cityFromAddress(address: string | undefined) {
+  const parts = (address ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  let index = parts.length >= 2 ? parts.length - 2 : 0;
+  // US-style "NY 10001" (a state code + zip) sits between the city and the country.
+  if (index > 0 && /^[A-Z]{2}\s+\d/.test(parts[index])) index -= 1;
+  return (parts[index] ?? "").replace(/^\d[\d\s-]*/, "").replace(/\s+\d[\d\s-]*$/, "").trim() || "Unknown";
+}
