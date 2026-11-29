@@ -82,6 +82,14 @@ create table if not exists public.planner_items (
   unique (user_id, external_uid)
 );
 create index if not exists planner_items_user_date_idx on public.planner_items (user_id, date);
+-- Dinner Reservations: 'pending' until you've booked a table, then 'booked'. NULL for every other event.
+alter table public.planner_items add column if not exists booking_status text;
+alter table public.planner_items drop constraint if exists planner_items_booking_status_check;
+alter table public.planner_items add constraint planner_items_booking_status_check check (booking_status in ('pending', 'booked'));
+-- Older dinners get a status from their note ("✅ Booked …" → booked, otherwise pending).
+update public.planner_items
+   set booking_status = case when notes like '%✅ Booked%' then 'booked' else 'pending' end
+ where category = 'dinner' and external_uid is null and booking_status is null;
 
 -- ---------- Weekly ideas ----------
 
@@ -160,6 +168,19 @@ create table if not exists public.places (
   created_at       timestamptz not null default now()
 );
 create index if not exists places_user_geo_idx on public.places (user_id, region, country, city);
+-- Only the categories the app knows (keep in sync with PLACE_CATEGORIES in src/lib/places.ts).
+alter table public.places drop constraint if exists places_category_check;
+alter table public.places add constraint places_category_check check (
+  category in ('restaurant', 'cafe', 'bar', 'sight', 'museum', 'park', 'beach', 'shop', 'ski_resort', 'other')
+);
+-- Set from the planner when you mark a dinner here as booked / pending.
+alter table public.places add column if not exists booking_status text;
+alter table public.places drop constraint if exists places_booking_status_check;
+alter table public.places add constraint places_booking_status_check check (booking_status in ('pending', 'booked'));
+-- ❤️ Favourite Places vs ✨ Wishlist. Every place saved before this existed is a favourite.
+alter table public.places add column if not exists status text not null default 'favorite';
+alter table public.places drop constraint if exists places_status_check;
+alter table public.places add constraint places_status_check check (status in ('favorite', 'wishlist'));
 
 -- ---------- What's in my fridge ----------
 

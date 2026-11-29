@@ -20,6 +20,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   return (
     <AppShell
       email={user.email}
+      avatarUrl={user.avatarUrl}
       utilities={
         <>
           <AlertsMenu alerts={alerts} enabled={settings.alertInApp} daysAhead={settings.alertDaysAhead} />

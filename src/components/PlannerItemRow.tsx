@@ -3,22 +3,34 @@
 import Link from "next/link";
 import { deletePlannerItemAction, togglePlannerItemAction } from "@/app/(app)/actions";
 import type { PlannerItem } from "@/lib/data/types";
-import { isGoogleMapsUrl } from "@/lib/places";
+import { mapsUrlFromNotes, restaurantFromItem } from "@/lib/booking-status";
+import { isGoogleMapsUrl, mapsLinkFor } from "@/lib/places";
 import { PLANNER_ITEM_POINTS } from "@/lib/points";
+import { DinnerBookingControls } from "./DinnerBooking";
 import { CategoryBadge } from "./ui";
 import { SubmitButton } from "./SubmitButton";
 
-/** Show Google Maps links in notes as a short "Map ↗" link; everything else stays plain text. */
-function renderNotes(notes: string) {
+/** Show Google Maps links in notes as a short "Open in Maps ↗" link (or hide them); everything else stays plain text. */
+function renderNotes(notes: string, { hideMaps = false } = {}) {
   return notes.split(/(https:\/\/\S+)/).map((part, i) =>
     isGoogleMapsUrl(part) ? (
+      hideMaps ? null : (
       <a key={i} href={part} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 hover:underline">
         Open in Maps ↗
       </a>
+      )
     ) : (
       part.replace(/Map:\s*$/, "")
     ),
   );
+}
+
+/** For dinner plans: the Maps link from the note, or a Maps search for the restaurant. */
+function dinnerMapsUrl(item: PlannerItem) {
+  const fromNotes = mapsUrlFromNotes(item.notes);
+  if (fromNotes) return fromNotes;
+  const restaurant = restaurantFromItem(item);
+  return restaurant ? mapsLinkFor({ name: restaurant.name, city: restaurant.city ?? "", mapsUrl: null }) : null;
 }
 
 export function PlannerItemRow({ item, showDelete = false }: { item: PlannerItem; showDelete?: boolean }) {
@@ -55,7 +67,10 @@ export function PlannerItemRow({ item, showDelete = false }: { item: PlannerItem
           <span className="tabular-nums">{time}</span>
           {item.location && <> · 📍 {item.location}</>}
         </p>
-        {item.notes && <p className="mt-0.5 text-xs text-stone-400">{renderNotes(item.notes)}</p>}
+        {item.notes && <p className="mt-0.5 text-xs text-stone-400">{renderNotes(item.notes, { hideMaps: Boolean(item.bookingStatus) })}</p>}
+        {item.bookingStatus && (
+          <DinnerBookingControls itemId={item.id} title={item.title} status={item.bookingStatus} mapsUrl={dinnerMapsUrl(item)} />
+        )}
       </div>
       {showDelete && (
         // Always visible on phones (no hover there); revealed on hover on bigger screens.

@@ -1,28 +1,27 @@
-// Saved Places & Travel Favorites ("/places").
-// The address remembers your filters, e.g. /places?region=Europe&country=Spain&city=Barcelona&cat=restaurant&min=4
-// Location filters cascade: Region → Country → City. Each row only lists what fits the row above.
+// Places ("/places"): ❤️ Favourite Places and ✨ Wishlist, with an interactive map.
+// The address remembers your filters, e.g. /places?view=wishlist&region=Europe&country=Spain&city=Barcelona&cat=restaurant&min=4
+// Location filters cascade: Region → Country → City. Each dropdown only lists what fits the one above.
+// New places come from "Find a place" (Google Places search), or from ✨ Save to Wishlist on the Ideas page.
 
 import Link from "next/link";
-import { PlaceForm } from "@/components/PlaceForm";
+import { PlaceFilters, type FilterOption } from "@/components/PlaceFilters";
+import { PlacesMap } from "@/components/PlacesMap";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
-import type { PlaceCategory, SavedPlace } from "@/lib/data/types";
+import type { PlaceCategory, PlaceStatus, SavedPlace } from "@/lib/data/types";
 import { getBookingPlatform } from "@/lib/booking";
-import { REGION_STYLES, buildLocationFilters, formatLocation, isRegion, type LocationChip } from "@/lib/geo";
+import { REGION_STYLES, buildLocationFilters, formatLocation, isRegion } from "@/lib/geo";
+import { buildMapData } from "@/lib/geo-coords";
 import { getPlacesProvider, searchPlaces, type PlaceSuggestion } from "@/lib/integrations/places";
 import { PlacesError } from "@/lib/integrations/places/types";
-import { PLACE_CATEGORIES, getPlaceCategory, isPlaceCategory, mapsLinkFor, stars } from "@/lib/places";
-import { deletePlaceAction, saveSuggestionAction } from "./actions";
+import { PLACE_CATEGORIES, PLACE_STATUSES, getPlaceCategory, isPlaceCategory, isPlaceStatus, mapsLinkFor, stars } from "@/lib/places";
+import { placesHref, type PlaceFilterValues } from "@/lib/places-url";
+import { deletePlaceAction, saveSuggestionAction, setPlaceStatusAction } from "./actions";
 
 export const metadata = { title: "Places · Daily & Life Hub" };
 
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
-
-const chip = (active: boolean) =>
-  `rounded-full border px-3 py-1 text-xs font-medium ${
-    active ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
-  }`;
 
 export default async function PlacesPage({ searchParams }: PageProps<"/places">) {
   const params = await searchParams;
@@ -33,6 +32,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
     country: one(params.country)?.trim() || undefined,
     city: one(params.city)?.trim() || undefined,
   };
+  const view: PlaceStatus | undefined = isPlaceStatus(one(params.view)) ? (one(params.view) as PlaceStatus) : undefined;
   const cat: PlaceCategory | undefined = isPlaceCategory(one(params.cat)) ? (one(params.cat) as PlaceCategory) : undefined;
   const min = [3, 4, 5].includes(Number(one(params.min))) ? Number(one(params.min)) : undefined;
   const q = one(params.q)?.trim().slice(0, 100) ?? "";
@@ -41,18 +41,33 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
   const locations = await store.listPlaceLocations(user.id);
   const filters = buildLocationFilters(locations, requested);
   const { region, country, city } = filters.selection;
+  const current: PlaceFilterValues = { view, region, country, city, cat, min: min ? String(min) : undefined };
+  const href = (changes: Partial<PlaceFilterValues>) => placesHref({ ...current, ...changes });
 
-  const href = (changes: Record<string, string | number | undefined>) => {
-    const merged: Record<string, string | number | undefined> = { region, country, city, cat, min, ...changes };
-    const qs = new URLSearchParams(
-      Object.entries(merged).filter(([, v]) => v !== undefined && v !== "") .map(([k, v]) => [k, String(v)]),
-    );
-    const s = qs.toString();
-    return s ? `/places?${s}` : "/places";
-  };
-
-  const places = await store.listPlaces(user.id, { region, country, city, category: cat, minRating: min });
+  // One query for this location; the tabs, category list and cards are worked out from it.
+  const [inLocation, forMap] = await Promise.all([
+    store.listPlaces(user.id, { region, country, city }),
+    store.listPlaces(user.id, view ? { status: view } : {}),
+  ]);
+  const counts = { all: inLocation.length, favorite: 0, wishlist: 0 };
+  for (const p of inLocation) counts[p.status]++;
+  const inView = view ? inLocation.filter((p) => p.status === view) : inLocation;
+  // Only the categories you've actually saved here.
+  const categoryCounts = new Map<PlaceCategory, number>();
+  for (const p of inView) categoryCounts.set(p.category, (categoryCounts.get(p.category) ?? 0) + 1);
+  const categoryOptions: FilterOption[] = PLACE_CATEGORIES.filter((c) => categoryCounts.has(c.id) || c.id === cat).map((c) => ({
+    value: c.id,
+    label: `${c.icon} ${c.label} (${categoryCounts.get(c.id) ?? 0})`,
+  }));
+  const places = inView.filter((p) => (!cat || p.category === cat) && (!min || (p.status === "favorite" && p.rating >= min)));
   const where = city ? formatLocation({ city, country: country ?? null }) : (country ?? region);
+
+  const map = buildMapData(forMap.map((p) => ({ ...p, icon: getPlaceCategory(p.category).icon })));
+  const countryHrefs = Object.fromEntries(
+    map.countries.map((c) => [c.country, placesHref({ view, country: c.country })]),
+  );
+  const option = (chips: { value: string; count: number }[]): FilterOption[] =>
+    chips.map((c) => ({ value: c.value, label: `${c.value} (${c.count})` }));
 
   let suggestions: PlaceSuggestion[] = [];
   let searchError: string | null = null;
@@ -67,72 +82,67 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
     }
   }
 
+  const tabs: { id: PlaceStatus | undefined; label: string; count: number }[] = [
+    { id: undefined, label: "All", count: counts.all },
+    ...PLACE_STATUSES.map((s) => ({ id: s.id, label: `${s.icon} ${s.label}`, count: counts[s.id] })),
+  ];
+
   return (
     <>
-      <PageHeader
-        title="Saved places"
-        subtitle="Restaurants and spots you love around the world, sorted by your own rating. Filter by region, country and city when you travel."
+      <PageHeader title="Places" subtitle="Favourite spots you've loved and a wishlist of where to go next. Tap the map to explore a country." />
+
+      {/* View: All / Favourite Places / Wishlist */}
+      <nav aria-label="Lists" className="mb-3 flex gap-1 overflow-x-auto rounded-xl bg-stone-200/70 p-1">
+        {tabs.map((t) => {
+          const active = view === t.id;
+          return (
+            <Link
+              key={t.label}
+              href={href({ view: t.id, cat: undefined, min: undefined })}
+              aria-current={active ? "page" : undefined}
+              scroll={false}
+              className={`flex-1 rounded-lg px-2 py-1.5 text-center text-xs font-semibold whitespace-nowrap sm:text-sm ${
+                active ? "bg-white text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"
+              }`}
+            >
+              {t.label} <span className="font-normal opacity-60">{t.count}</span>
+            </Link>
+          );
+        })}
+      </nav>
+
+      <PlaceFilters
+        values={current}
+        regions={option(filters.regions)}
+        countries={option(filters.countries)}
+        cities={option(filters.cities)}
+        categories={categoryOptions}
       />
 
-      {/* Filters */}
-      <div className="mb-6 space-y-2">
-        {/* Picking a region (or country) clears the rows below it, so you see everything in that region. */}
-        <FilterRow
-          label="Region"
-          allHref={href({ region: undefined, country: undefined, city: undefined })}
-          active={region}
-          chips={filters.regions}
-          icon="🌍"
-          hrefFor={(value) => href({ region: value, country: undefined, city: undefined })}
+      <div className="mb-6">
+        <PlacesMap
+          cities={map.cities}
+          countries={map.countries}
+          selectedCountry={country ?? null}
+          countryHrefs={countryHrefs}
+          worldHref={placesHref({ view })}
         />
-        <FilterRow
-          label="Country"
-          allHref={href({ country: undefined, city: undefined })}
-          active={country}
-          chips={filters.countries}
-          icon="🏳️"
-          hrefFor={(value) => href({ country: value, city: undefined })}
-        />
-        <FilterRow
-          label="City"
-          allHref={href({ city: undefined })}
-          active={city}
-          chips={filters.cities}
-          icon="📍"
-          hrefFor={(value) => href({ city: value })}
-        />
-        <div className="my-1 border-t border-stone-100" />
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-16 text-xs font-medium text-stone-400">Type</span>
-          <Link href={href({ cat: undefined })} className={chip(!cat)}>All</Link>
-          {PLACE_CATEGORIES.map((c) => (
-            <Link key={c.id} href={href({ cat: cat === c.id ? undefined : c.id })} className={chip(cat === c.id)}>
-              {c.icon} {c.label}
-            </Link>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="w-16 text-xs font-medium text-stone-400">Rating</span>
-          <Link href={href({ min: undefined })} className={chip(!min)}>Any</Link>
-          {[3, 4, 5].map((m) => (
-            <Link key={m} href={href({ min: m })} className={chip(min === m)}>
-              {"★".repeat(m)}{m < 5 ? "+" : ""}
-            </Link>
-          ))}
-        </div>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="xl:col-span-2">
           <p className="mb-3 text-sm text-stone-500">
             {places.length} {places.length === 1 ? "place" : "places"}
+            {view ? <> in your {view === "wishlist" ? "wishlist" : "favourites"}</> : null}
             {where ? <> in <strong className="font-medium text-stone-700">{where}</strong></> : " everywhere"}
             {filters.unsorted > 0 && !where && (
               <span className="text-stone-400"> · {filters.unsorted} without a country yet (edit them to add one)</span>
             )}
           </p>
           {places.length === 0 ? (
-            <EmptyState>No saved places match these filters.</EmptyState>
+            <EmptyState>
+              {inLocation.length === 0 || !view ? "No saved places match these filters." : PLACE_STATUSES.find((s) => s.id === view)!.empty}
+            </EmptyState>
           ) : (
             <ul className="grid gap-3 sm:grid-cols-2">
               {places.map((p) => (
@@ -142,9 +152,10 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
           )}
         </div>
 
-        <div className="space-y-6">
+        <div className="order-first space-y-6 xl:order-none">
           <Card title="Find a place" icon="🔎">
             <form action="/places" method="get" className="space-y-2">
+              {view && <input type="hidden" name="view" value={view} />}
               {region && <input type="hidden" name="region" value={region} />}
               {country && <input type="hidden" name="country" value={country} />}
               {city && <input type="hidden" name="city" value={city} />}
@@ -154,7 +165,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
               </div>
               <p className="text-xs text-stone-400">
                 Searching: {provider.label}
-                {city ? ` in ${city}` : ""}.{" "}
+                {city ? ` in ${city}` : ""}. Save results to ❤️ Favourites (with your rating) or ✨ Wishlist.{" "}
                 {provider.id === "demo" && "Set PLACES_PROVIDER=google and GOOGLE_PLACES_API_KEY to search all of Google Maps."}
               </p>
             </form>
@@ -173,7 +184,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
                       {s.address && s.address !== s.city ? ` · ${s.address}` : ""}
                       {s.publicRating ? ` · ${s.publicRating}★ public rating` : ""}
                     </p>
-                    <form action={saveSuggestionAction} className="mt-1.5 flex items-center gap-2">
+                    <form action={saveSuggestionAction} className="mt-1.5 flex flex-wrap items-center gap-2">
                       <input type="hidden" name="name" value={s.name} />
                       <input type="hidden" name="region" value={s.region ?? ""} />
                       <input type="hidden" name="country" value={s.country ?? ""} />
@@ -192,8 +203,11 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
                           <option key={r} value={r}>{stars(r)}</option>
                         ))}
                       </select>
-                      <SubmitButton pendingLabel="Saving…" className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">
-                        Save
+                      <SubmitButton name="status" value="favorite" pendingLabel="Saving…" className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">
+                        ❤️ Save
+                      </SubmitButton>
+                      <SubmitButton name="status" value="wishlist" pendingLabel="Saving…" className="rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100">
+                        ✨ Wishlist
                       </SubmitButton>
                     </form>
                   </li>
@@ -201,41 +215,9 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
               </ul>
             )}
           </Card>
-
-          <Card title="Add a place" icon="➕">
-            <PlaceForm locations={locations} defaults={{ region, country, city }} />
-          </Card>
         </div>
       </div>
     </>
-  );
-}
-
-function FilterRow({
-  label,
-  allHref,
-  active,
-  chips,
-  icon,
-  hrefFor,
-}: {
-  label: string;
-  allHref: string;
-  active: string | undefined;
-  chips: LocationChip[];
-  icon: string;
-  hrefFor: (value: string) => string;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5">
-      <span className="w-16 text-xs font-medium text-stone-400">{label}</span>
-      <Link href={allHref} className={chip(!active)}>All</Link>
-      {chips.map((c) => (
-        <Link key={c.value} href={hrefFor(c.value)} className={chip(active?.toLowerCase() === c.value.toLowerCase())}>
-          {icon} {c.value} <span className="opacity-60">{c.count}</span>
-        </Link>
-      ))}
-    </div>
   );
 }
 
@@ -268,13 +250,24 @@ function PlaceCard({ place: p }: { place: SavedPlace }) {
                   Booking: not set
                 </span>
               ))}
+            {p.bookingStatus === "booked" && (
+              <span className="rounded-full bg-emerald-50 px-1.5 py-px text-[10px] font-semibold text-emerald-800 ring-1 ring-emerald-300">✅ Booked</span>
+            )}
+            {p.bookingStatus === "pending" && (
+              <span className="rounded-full bg-amber-50 px-1.5 py-px text-[10px] font-semibold text-amber-800 ring-1 ring-amber-300">⏳ Pending booking</span>
+            )}
           </div>
         </div>
-        <span className="shrink-0 text-sm tracking-tight text-amber-500" aria-label={`${p.rating} out of 5 stars`}>
-          {stars(p.rating)}
-        </span>
+        {p.status === "wishlist" ? (
+          <span className="shrink-0 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-200">✨ Wishlist</span>
+        ) : (
+          <span className="shrink-0 text-sm tracking-tight text-amber-500" aria-label={`${p.rating} out of 5 stars`}>
+            {stars(p.rating)}
+          </span>
+        )}
       </div>
       {p.notes && <p className="mt-2 text-sm text-stone-600">{p.notes}</p>}
+      <StatusToggle place={p} />
       <div className="mt-auto flex flex-wrap items-center gap-1 pt-3 text-xs">
         <a
           href={mapsLinkFor(p)}
@@ -306,5 +299,33 @@ function PlaceCard({ place: p }: { place: SavedPlace }) {
         </form>
       </div>
     </li>
+  );
+}
+
+/** One click to move a place between the two lists. Moving to favourites asks for your rating. */
+function StatusToggle({ place: p }: { place: SavedPlace }) {
+  if (p.status === "favorite") {
+    return (
+      <form action={setPlaceStatusAction} className="mt-2">
+        <input type="hidden" name="id" value={p.id} />
+        <SubmitButton name="status" value="wishlist" pendingLabel="Moving…" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50">
+          ✨ Move to Wishlist
+        </SubmitButton>
+      </form>
+    );
+  }
+  return (
+    <form action={setPlaceStatusAction} className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-stone-50 p-1.5">
+      <input type="hidden" name="id" value={p.id} />
+      <span className="text-[11px] text-stone-500">Been there?</span>
+      <select name="rating" defaultValue="4" aria-label={`Your rating for ${p.name}`} className="field !w-auto !py-0.5 text-[11px]">
+        {[5, 4, 3, 2, 1].map((r) => (
+          <option key={r} value={r}>{stars(r)}</option>
+        ))}
+      </select>
+      <SubmitButton name="status" value="favorite" pendingLabel="Moving…" className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700">
+        ❤️ Move to Favourites
+      </SubmitButton>
+    </form>
   );
 }

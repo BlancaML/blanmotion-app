@@ -26,7 +26,7 @@ const COUNTRIES_BY_REGION: Record<Region, string[]> = {
   Europe: [
     "Spain", "Portugal", "France", "Italy", "United Kingdom", "Ireland", "Germany", "Netherlands", "Belgium",
     "Switzerland", "Austria", "Greece", "Denmark", "Sweden", "Norway", "Finland", "Iceland", "Poland", "Czechia",
-    "Hungary", "Croatia",
+    "Hungary", "Croatia", "Estonia", "Georgia",
   ],
   "North America": ["United States", "Canada"],
   "Latin America": ["Mexico", "Brazil", "Argentina", "Chile", "Peru", "Colombia", "Cuba", "Costa Rica", "Uruguay"],
@@ -54,6 +54,8 @@ const COUNTRY_ALIASES: Record<string, string> = {
 const CITY_COUNTRY: Record<string, string> = {
   barcelona: "Spain", madrid: "Spain", valencia: "Spain", seville: "Spain", sevilla: "Spain", malaga: "Spain",
   bilbao: "Spain", "san sebastian": "Spain", "palma": "Spain", granada: "Spain",
+  marbella: "Spain", leon: "Spain", "vitoria-gasteiz": "Spain", vitoria: "Spain",
+  tallinn: "Estonia", krakow: "Poland", warsaw: "Poland", mestia: "Georgia", tbilisi: "Georgia",
   lisbon: "Portugal", lisboa: "Portugal", porto: "Portugal",
   paris: "France", lyon: "France", marseille: "France",
   london: "United Kingdom", edinburgh: "United Kingdom", manchester: "United Kingdom", dublin: "Ireland",
@@ -63,10 +65,10 @@ const CITY_COUNTRY: Record<string, string> = {
   stockholm: "Sweden", oslo: "Norway", helsinki: "Finland", reykjavik: "Iceland", athens: "Greece", dubrovnik: "Croatia",
   "new york": "United States", "new york city": "United States", nyc: "United States", "san francisco": "United States",
   "los angeles": "United States", chicago: "United States", miami: "United States", boston: "United States",
-  toronto: "Canada", vancouver: "Canada", montreal: "Canada",
+  toronto: "Canada", vancouver: "Canada", montreal: "Canada", banff: "Canada", whistler: "Canada",
   "mexico city": "Mexico", "buenos aires": "Argentina", "rio de janeiro": "Brazil", "sao paulo": "Brazil", lima: "Peru",
   tokyo: "Japan", kyoto: "Japan", osaka: "Japan", seoul: "South Korea", bangkok: "Thailand", singapore: "Singapore",
-  "hong kong": "Hong Kong", hanoi: "Vietnam", bali: "Indonesia",
+  "hong kong": "Hong Kong", hanoi: "Vietnam", bali: "Indonesia", delhi: "India", "new delhi": "India", jaipur: "India",
   marrakech: "Morocco", cairo: "Egypt", "cape town": "South Africa", dubai: "United Arab Emirates",
   sydney: "Australia", melbourne: "Australia", auckland: "New Zealand",
 };

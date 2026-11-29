@@ -195,7 +195,7 @@ function PlaceFormFields({
       </div>
 
       <details open={hasBooking} className="rounded-xl border border-stone-100 p-3 [&_summary]:cursor-pointer">
-        <summary className="text-xs font-medium text-stone-600">Booking details (used by the dinner concierge)</summary>
+        <summary className="text-xs font-medium text-stone-600">Booking details (used by the restaurant concierge)</summary>
         <div className="mt-3 space-y-3">
           <div>
             <label className="label" htmlFor="place-platform">How does it take bookings?</label>

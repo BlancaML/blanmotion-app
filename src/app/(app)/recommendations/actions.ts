@@ -1,8 +1,11 @@
 "use server";
 
-// Weekly Ideas: the fridge, fresh meal ideas, recipes from your fridge, and adding meals / groceries.
+// Ideas: the fridge, fresh meal ideas, recipes from your fridge, and adding meals / groceries.
 
 import { getAppContext } from "@/lib/app-context";
+import { getCategory } from "@/lib/categories";
+import { formatShort } from "@/lib/dates";
+import { ideaToPlannerItems, ideaToWishlistPlace } from "@/lib/ideas";
 import { resolveConciergeEngine } from "@/lib/integrations/llm";
 import { RECIPES, toRecipe, validateRecipe, type Recipe } from "@/lib/recipes";
 import { groceriesFor, mealToPlannerItem, moreMealIdeas, setFridgeItem, suggestFromFridge } from "@/lib/services/meals";
@@ -21,7 +24,7 @@ function recipeFrom(form: FormData): Recipe | null {
   try {
     const raw = JSON.parse(String(form.get("recipe") ?? "null")) as { id?: string; source?: string } | null;
     const catalog = raw?.source === "catalog" ? RECIPES.find((r) => r.id === raw.id) : undefined;
-    return catalog ? toRecipe(catalog) : validateRecipe(raw, "ai");
+    return catalog ? toRecipe(catalog) : validateRecipe(raw, raw?.source === "quick" ? "quick" : "ai");
   } catch {
     return null;
   }
@@ -89,4 +92,47 @@ export async function addGroceriesAction(_prev: FormState, form: FormData): Prom
   await store.insertPlannerItem(user.id, value);
   refreshAll();
   return { ok: true, message: `Added ${items.length} ${items.length === 1 ? "item" : "items"} to your grocery list for ${date}.` };
+}
+
+// ---------- Ideas → Wishlist / Planner ----------
+
+async function ideaFrom(form: FormData) {
+  const { user, store, today } = await getAppContext();
+  const id = Number(form.get("id"));
+  const idea = Number.isInteger(id) ? (await store.listRecommendations(user.id)).find((r) => r.id === id) : undefined;
+  return { user, store, today, idea };
+}
+
+/** "✨ Save to Wishlist": the place goes to the Wishlist on /places, with its city, country and notes filled in. */
+export async function saveIdeaToWishlistAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store, idea } = await ideaFrom(form);
+  if (!idea) return { ok: false, message: "That idea no longer exists." };
+  const result = ideaToWishlistPlace(idea, { city: form.get("city"), country: form.get("country") });
+  if (!result.ok) return { ok: false, message: result.error };
+  const existing = await store.listPlaces(user.id, { city: result.value.city });
+  const twin = existing.find((p) => p.name.toLowerCase() === result.value.name.toLowerCase());
+  if (twin) {
+    return { ok: true, message: twin.status === "wishlist" ? `“${twin.name}” is already in your Wishlist.` : `“${twin.name}” is already in your Favourite Places.` };
+  }
+  const saved = await store.insertPlace(user.id, result.value);
+  refreshAll();
+  if (saved.status !== "wishlist") {
+    // Live database without the status column yet (see supabase/schema.sql).
+    return { ok: true, message: `Saved “${saved.name}” to Places. To keep it in a separate Wishlist, run supabase/schema.sql once.` };
+  }
+  return { ok: true, message: `✨ Saved “${saved.name}” to your Wishlist.` };
+}
+
+/** "📅 Add to Planner" / "📚 Add to Readings": the idea goes on the calendar from the start date (to the end date). */
+export async function addIdeaToPlannerAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const { user, store, today, idea } = await ideaFrom(form);
+  if (!idea) return { ok: false, message: "That idea no longer exists." };
+  const result = ideaToPlannerItems(idea, { start: form.get("start"), end: form.get("end"), category: form.get("category"), today });
+  if (!result.ok) return { ok: false, message: result.error };
+  for (const item of result.items) await store.insertPlannerItem(user.id, item);
+  refreshAll();
+  const first = result.items[0];
+  const label = getCategory(first.category);
+  const span = result.items.length > 1 && first.category !== "readings" ? ` (${result.items.length} days)` : "";
+  return { ok: true, message: `${label.icon} Added to ${label.label} on ${formatShort(first.date)}${span}.` };
 }

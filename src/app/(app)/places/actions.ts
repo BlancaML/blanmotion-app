@@ -4,7 +4,7 @@
 
 import { redirect } from "next/navigation";
 import { getAppContext } from "@/lib/app-context";
-import { validateNewPlace } from "@/lib/places";
+import { isPlaceStatus, validateNewPlace } from "@/lib/places";
 import { fieldsOf, idFrom, refreshAll, type FormState } from "../action-helpers";
 
 export async function createPlaceAction(_prev: FormState, form: FormData): Promise<FormState> {
@@ -33,12 +33,23 @@ export async function deletePlaceAction(form: FormData) {
   if (form.get("returnTo") === "places") redirect("/places");
 }
 
-/** "Save" on a search result: one click, with the rating you picked. */
+/** "❤️ Save" / "✨ Wishlist" on a search result: one click (favourites keep the rating you picked). */
 export async function saveSuggestionAction(form: FormData) {
   const { user, store } = await getAppContext();
   const fields = fieldsOf(form);
-  const result = validateNewPlace({ ...fields, notes: fields.address ? `📍 ${fields.address}` : "" });
+  const status = isPlaceStatus(fields.status) ? fields.status : "favorite";
+  const result = validateNewPlace({ ...fields, status, notes: fields.address ? `📍 ${fields.address}` : "" });
   if (!result.ok) throw new Error(result.error);
   await store.insertPlace(user.id, result.value);
+  refreshAll();
+}
+
+/** Move a place between ❤️ Favourite Places and ✨ Wishlist (with your rating, once you've been). */
+export async function setPlaceStatusAction(form: FormData) {
+  const { user, store } = await getAppContext();
+  const status = form.get("status");
+  if (!isPlaceStatus(status)) throw new Error("Unknown list.");
+  const rating = Number(form.get("rating"));
+  await store.setPlaceStatus(user.id, idFrom(form), status, Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : undefined);
   refreshAll();
 }

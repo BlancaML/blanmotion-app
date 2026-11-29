@@ -197,7 +197,7 @@ describe("Get More Recommendations", () => {
     const llm = fakeLlm(new LlmError("other", "Gemini returned an error (HTTP 503)."));
     const result = await moreMealIdeas(store, USER, { llm });
     expect(result.source).toBe("catalog");
-    expect(result.message).toBe("Gemini couldn't answer just now, so here are ideas from the built-in recipe book.");
+    expect(result.message).toBe("Gemini couldn't answer just now, so here are built-in ideas instead.");
     expect(result.message).not.toMatch(/HTTP|\d{3}/);
   });
 });

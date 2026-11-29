@@ -11,7 +11,7 @@ export const MAIN_LINKS = [
   { href: "/habits", label: "Habits", icon: "✅" },
   { href: "/planner", label: "Planner", icon: "🗓️" },
   { href: "/places", label: "Places", icon: "📍" },
-  { href: "/recommendations", label: "Weekly Ideas", icon: "💡" },
+  { href: "/recommendations", label: "Ideas", icon: "💡" },
 ];
 
 export const SETTINGS_LINK = { href: "/settings", label: "Settings", icon: "⚙️" };

@@ -2,7 +2,7 @@
 // Plain functions with no database code, so pages, forms and tests can all use them.
 
 import { isBookingPlatform, isHttpsUrl, isPriceRange, isValidEmail, isValidPhone } from "./booking";
-import type { NewSavedPlace, PlaceCategory } from "./data/types";
+import type { NewSavedPlace, PlaceCategory, PlaceStatus } from "./data/types";
 import { canonicalCountry, isRegion, regionForCountry } from "./geo";
 
 export const PLACE_CATEGORIES: { id: PlaceCategory; label: string; icon: string }[] = [
@@ -14,8 +14,22 @@ export const PLACE_CATEGORIES: { id: PlaceCategory; label: string; icon: string 
   { id: "park", label: "Park", icon: "🌳" },
   { id: "beach", label: "Beach", icon: "🏖️" },
   { id: "shop", label: "Shop / market", icon: "🛍️" },
+  { id: "ski_resort", label: "Ski resort", icon: "⛷️" },
   { id: "other", label: "Other", icon: "📍" },
 ];
+
+export const PLACE_STATUSES: { id: PlaceStatus; label: string; icon: string; empty: string }[] = [
+  { id: "favorite", label: "Favourite Places", icon: "❤️", empty: "Places you've been and loved show up here." },
+  { id: "wishlist", label: "Wishlist", icon: "✨", empty: "Save ideas from Ideas, or move a place here, to plan where to go next." },
+];
+
+export function isPlaceStatus(value: unknown): value is PlaceStatus {
+  return value === "favorite" || value === "wishlist";
+}
+
+export function getPlaceStatus(id: PlaceStatus) {
+  return PLACE_STATUSES.find((s) => s.id === id)!;
+}
 
 export function isPlaceCategory(value: unknown): value is PlaceCategory {
   return PLACE_CATEGORIES.some((c) => c.id === value);
@@ -116,6 +130,7 @@ export function validateNewPlace(input: Record<string, unknown>):
       bookingUrl,
       phone,
       email,
+      ...(isPlaceStatus(input.status) ? { status: input.status } : {}),
     },
   };
 }

@@ -1,6 +1,7 @@
 // Planner rules: adding, completing (with points) and validating calendar items.
 
-import { isCategoryId } from "../categories";
+import { notesForBookingStatus, restaurantFromItem, tracksBooking, type BookingStatus } from "../booking-status";
+import { isCategoryId, type CategoryId } from "../categories";
 import { isValidISODate, type ISODate } from "../dates";
 import { PLANNER_ITEM_POINTS } from "../points";
 import type { DataStore, NewPlannerItem } from "../data/types";
@@ -81,4 +82,31 @@ export function validateNewPlannerItem(input: Record<string, unknown>):
       notes: optionalText(input.notes, 500),
     },
   };
+}
+
+// ---------- Dinner booking status (⏳ pending ⇄ ✅ booked) ----------
+
+/**
+ * Mark a dinner plan as booked / pending: updates the status, rewrites the note to match
+ * ("not booked yet" → "✅ Booked"), and marks the matching saved restaurant too (if you have one).
+ */
+export async function setDinnerBookingStatus(store: DataStore, userId: string, itemId: number, status: BookingStatus) {
+  const item = await store.getPlannerItem(userId, itemId);
+  if (!item || !tracksBooking(item)) return { ok: false as const, message: "That dinner plan wasn't found." };
+  const updated = await store.setPlannerBookingStatus(userId, itemId, status, notesForBookingStatus(item.notes, status));
+  if (!updated) return { ok: false as const, message: "That dinner plan wasn't found." };
+  const restaurant = restaurantFromItem(item);
+  const placesUpdated = restaurant ? await store.setPlaceBookingStatus(userId, restaurant, status) : 0;
+  return {
+    ok: true as const,
+    item: updated,
+    placesUpdated,
+    message: status === "booked" ? `✅ “${item.title}” is booked.` : `⏳ “${item.title}” is back to pending.`,
+  };
+}
+
+/** The date of the earliest event in this category from today on (synced events included), or null. */
+export async function nextEventDate(store: DataStore, userId: string, category: CategoryId, today: ISODate): Promise<ISODate | null> {
+  const [first] = await store.listPlannerItems(userId, { from: today, category, limit: 1 });
+  return first?.date ?? null;
 }

@@ -2,7 +2,7 @@
 
 // "What's in my fridge": tap chips (or type anything) to keep your fridge list, saved in the database.
 // Below it, "Cook with what I have" shows recipes you can make now, and
-// "Suggest Recipes from My Fridge" asks the AI (or the built-in recipe book) for tailored ideas.
+// "Suggest Recipes from My Fridge" asks the AI (or, without one, the recipe book + quick built-in recipes) for tailored ideas.
 
 import { useActionState, useOptimistic, useTransition } from "react";
 import {
@@ -115,34 +115,26 @@ export function FridgePanel({ fridge, today, provider }: { fridge: string[]; tod
         </p>
       </div>
 
-      <div className="border-t border-stone-100 pt-5">
-        <div className="mb-3">
-          <h3 className="text-sm font-semibold text-stone-800">🍳 Cook with what I have</h3>
-          <p className="text-xs text-stone-500">Recipes you can make now, with at most 2 ingredients missing.</p>
+      {/* Only shown when the recipe book has something you can (almost) make; otherwise the tailored recipes below cover it. */}
+      {cookable.length > 0 && (
+        <div className="border-t border-stone-100 pt-5">
+          <h3 className="mb-3 text-sm font-semibold text-stone-800">🍳 Cook with what I have</h3>
+          <ul className="grid gap-3 md:grid-cols-3">
+            {cookable.map(({ recipe }) => (
+              <RecipeCard key={recipe.id} recipe={recipe} fridge={items} today={today} highlight />
+            ))}
+          </ul>
         </div>
-        {items.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-stone-200 p-4 text-center text-sm text-stone-400">Tap a few ingredients above to see what you can cook.</p>
-          ) : cookable.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-stone-200 p-4 text-center text-sm text-stone-400">
-              Nothing in the recipe book fits yet. Add a couple more ingredients, or ask for tailored recipes below.
-            </p>
-          ) : (
-            <ul className="grid gap-3 md:grid-cols-3">
-              {cookable.map(({ recipe }) => (
-                <RecipeCard key={recipe.id} recipe={recipe} fridge={items} today={today} highlight />
-              ))}
-            </ul>
-          )}
-      </div>
+      )}
 
       <div className="rounded-2xl border border-violet-200 bg-violet-50/50 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-semibold text-stone-800">✨ Tailored recipes from your fridge</h3>
-            <p className="text-xs text-stone-500">Uses the AI chosen in the concierge (or the built-in recipe book) to cook with exactly what you have.</p>
+            <p className="text-xs text-stone-500">3–4 simple recipes using some of what you picked (even just one ingredient) plus olive oil, salt and pepper. Uses your chosen AI, or quick built-in ideas.</p>
           </div>
           <form action={(form) => suggest(withKey(form))}>
-            <SubmitButton pendingLabel="Cooking up ideas…" className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">
+            <SubmitButton pendingLabel="Cooking up ideas… (about 15 s)" className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">
               Suggest Recipes from My Fridge
             </SubmitButton>
           </form>

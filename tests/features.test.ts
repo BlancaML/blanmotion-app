@@ -23,7 +23,8 @@ import { LlmError, type LlmClient } from "@/lib/integrations/llm/types";
 import { DemoPlacesProvider } from "@/lib/integrations/places/demo";
 import { GooglePlacesProvider, categoryFromGoogleType, cityFromAddress } from "@/lib/integrations/places/google";
 import { getPlacesProvider } from "@/lib/integrations/places";
-import { isGoogleMapsUrl, mapsLinkFor, validateNewPlace } from "@/lib/places";
+import { GLOBAL_PLACES } from "../scripts/data/global-places";
+import { PLACE_CATEGORIES, getPlaceCategory, isGoogleMapsUrl, mapsLinkFor, validateNewPlace } from "@/lib/places";
 import { buildEmailDigest, getAlerts } from "@/lib/services/alerts";
 import {
   findConflicts,
@@ -194,12 +195,34 @@ describe("world regions and countries", () => {
 });
 
 describe("saved places", () => {
+  it("curated world places are all valid, unique and cover every category", () => {
+    const keys = new Set<string>();
+    for (const place of GLOBAL_PLACES) {
+      const checked = validateNewPlace(place);
+      expect(checked, place.name).toMatchObject({ ok: true });
+      if (checked.ok) {
+        expect(checked.value.region, place.name).toBeTruthy();
+        expect(isGoogleMapsUrl(checked.value.mapsUrl!)).toBe(true);
+      }
+      expect(place.rating).toBeGreaterThanOrEqual(4);
+      keys.add(`${place.name}|${place.city}`);
+    }
+    expect(keys.size).toBe(GLOBAL_PLACES.length);
+    const used = new Set(GLOBAL_PLACES.map((p) => p.category));
+    for (const c of PLACE_CATEGORIES.filter((c) => c.id !== "other")) expect(used.has(c.id), c.id).toBe(true);
+  });
+
   it("validates the form, filling in the region from the country", () => {
     const base = { name: "X", city: "Rome", country: "Italy", category: "restaurant", rating: 4 };
     expect(validateNewPlace({ ...base, name: "" }).ok).toBe(false);
     expect(validateNewPlace({ ...base, city: "" }).ok).toBe(false);
     expect(validateNewPlace({ ...base, country: "" }).ok).toBe(false);
     expect(validateNewPlace({ ...base, category: "spaceship" }).ok).toBe(false);
+    expect(validateNewPlace({ name: "Hatsvali", city: "Mestia", country: "Georgia", category: "ski_resort", rating: 5 })).toMatchObject({
+      ok: true,
+      value: { category: "ski_resort", region: "Europe", country: "Georgia" },
+    });
+    expect(getPlaceCategory("ski_resort")).toEqual({ id: "ski_resort", label: "Ski resort", icon: "⛷️" });
     expect(validateNewPlace({ ...base, rating: 6 }).ok).toBe(false);
     const ok = validateNewPlace({ name: " Trattoria ", city: "rome", country: "italy", category: "restaurant", rating: "5", notes: "" });
     expect(ok).toEqual({
@@ -421,6 +444,7 @@ describe("place search providers", () => {
       publicRating: 4.6,
     });
     expect(categoryFromGoogleType("art_gallery")).toBe("museum");
+    expect(categoryFromGoogleType("ski_resort")).toBe("ski_resort");
     expect(cityFromAddress("1 Main St, New York, NY 10001, USA")).toBe("New York");
     expect(cityFromAddress("Carrer 1, 08003 Barcelona, Spain")).toBe("Barcelona");
   });
@@ -441,6 +465,7 @@ describe("concierge: reading the request", () => {
       date: "2026-11-27",
       time: "21:00",
       partySize: 2,
+      meal: null,
       keywords: [],
     });
   });
@@ -476,7 +501,7 @@ describe("concierge: reading the request", () => {
 });
 
 describe("concierge: calendar conflicts", () => {
-  const busy = [{ id: 1, userId: USER, title: "Concert", category: "concert" as const, date: TODAY, startTime: "20:30", endTime: "22:30", location: null, notes: null, done: false, createdAt: "", external: null }];
+  const busy = [{ id: 1, userId: USER, title: "Concert", category: "concert" as const, date: TODAY, startTime: "20:30", endTime: "22:30", location: null, notes: null, done: false, createdAt: "", external: null, bookingStatus: null }];
 
   it("spots overlaps and suggests the nearest free time", () => {
     expect(findConflicts(busy, "21:00")).toHaveLength(1);
@@ -938,7 +963,7 @@ describe("AI provider adapters (no real network calls)", () => {
     expect(body).toEqual({
       systemInstruction: { parts: [{ text: "sys" }] },
       contents: [{ role: "user", parts: [{ text: "hi" }] }],
-      generationConfig: { responseMimeType: "application/json", responseJsonSchema: { type: "object" } },
+      generationConfig: { responseMimeType: "application/json", responseJsonSchema: { type: "object" }, thinkingConfig: { thinkingLevel: "low" } },
     });
   });
 
@@ -1018,7 +1043,7 @@ describe("alerts", () => {
 });
 
 describe("calendar export (.ics)", () => {
-  const base = { id: 7, userId: USER, location: null, notes: null, done: false, createdAt: "", external: null };
+  const base = { id: 7, userId: USER, location: null, notes: null, done: false, createdAt: "", external: null, bookingStatus: null };
   const now = new Date("2026-11-25T08:00:00Z");
 
   it("writes timed and all-day events in the standard format", () => {

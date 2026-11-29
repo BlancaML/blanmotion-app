@@ -1,6 +1,6 @@
 "use server";
 
-// The AI dinner concierge: 1) find options with free tables, 2) you book and confirm it here.
+// The AI restaurant concierge (lunch or dinner): 1) find options with free tables, 2) you book and confirm it here.
 
 import { getAppContext } from "@/lib/app-context";
 import { getBookingProvider } from "@/lib/integrations/booking";
@@ -63,6 +63,8 @@ export async function confirmReservationAction(_prev: ConfirmState, form: FormDa
   if (!result.ok) return { ok: false, message: result.error };
 
   await store.insertPlannerItem(user.id, result.value);
+  // Keep the saved restaurant's booking status in step with the new plan.
+  if (form.get("placeId")) await store.setPlaceBookingStatus(user.id, { name: place.name, city: place.city || null }, result.value.bookingStatus ?? "pending");
   refreshAll();
   const status = form.get("status");
   const when = `${result.value.date} at ${result.value.startTime}`;
@@ -72,7 +74,7 @@ export async function confirmReservationAction(_prev: ConfirmState, form: FormDa
       status === "booked"
         ? `Added “${result.value.title}” on ${when} to your planner.`
         : status === "planned"
-          ? `Saved “${result.value.title}” on ${when}. It's marked “not booked yet”.`
+          ? `Saved “${result.value.title}” on ${when}. It's marked ⏳ Pending booking: tap the pill once you've booked.`
           : `Added “${result.value.title}” on ${when} as requested. Update it once the restaurant replies.`,
     date: result.value.date,
   };

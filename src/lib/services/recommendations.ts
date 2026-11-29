@@ -8,7 +8,7 @@ export const PICKS_PER_KIND = 3;
 export const KIND_INFO: Record<RecommendationKind, { label: string; icon: string }> = {
   meal: { label: "Meals for the week", icon: "🍽️" },
   book: { label: "Reading", icon: "📚" },
-  place: { label: "Places & trips", icon: "🧭" },
+  place: { label: "Places, trips & outdoors", icon: "🧭" },
 };
 
 export async function getWeeklyPicks(store: DataStore, userId: string) {

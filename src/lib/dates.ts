@@ -106,3 +106,21 @@ export function monthGrid(year: number, month: number): (ISODate | null)[][] {
 }
 
 export const WEEKDAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"]; // Sunday first
+
+/**
+ * The month shown on the Planner calendar, from `?month=YYYY-MM` (or the selected day if missing / invalid).
+ * Months outside 1–12 are rejected: a "2026-13" would otherwise roll silently into January 2027.
+ */
+export function parseMonthParam(param: string | undefined, fallback: ISODate): { year: number; month: number } {
+  const match = param?.match(/^(\d{4})-(\d{2})$/);
+  const year = match ? Number(match[1]) : NaN;
+  const month = match ? Number(match[2]) : NaN;
+  if (year >= 1970 && year <= 2999 && month >= 1 && month <= 12) return { year, month };
+  return { year: Number(fallback.slice(0, 4)), month: Number(fallback.slice(5, 7)) };
+}
+
+/** "YYYY-MM" for the month `delta` months away: shiftMonth(2026, 12, 1) → "2027-01", shiftMonth(2026, 1, -1) → "2025-12". */
+export function shiftMonth(year: number, month: number, delta: number): string {
+  const index = year * 12 + (month - 1) + delta;
+  return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}`;
+}

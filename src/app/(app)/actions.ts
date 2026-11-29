@@ -7,11 +7,13 @@
 import { redirect } from "next/navigation";
 import { getAppContext } from "@/lib/app-context";
 import { safeNextPath } from "@/lib/auth/access";
+import { isBookingStatus } from "@/lib/booking-status";
 import { isValidISODate } from "@/lib/dates";
 import type { RecommendationKind } from "@/lib/data/types";
 import { deleteHabit, setHabitDone, updateHabit, validateNewHabit } from "@/lib/services/habits";
 import {
   deletePlannerItem,
+  setDinnerBookingStatus,
   setPlannerItemDone,
   updatePlannerItem,
   validateNewPlannerItem,
@@ -82,6 +84,16 @@ export async function togglePlannerItemAction(form: FormData) {
   const { user, store, today } = await getAppContext();
   await setPlannerItemDone(store, user.id, idFrom(form), form.get("done") === "true", today);
   refreshAll();
+}
+
+/** ⏳ pending ⇄ ✅ booked for a dinner plan (the pill, the "Mark as booked" button and the welcome-back prompt). */
+export async function setBookingStatusAction(form: FormData): Promise<{ ok: boolean; message: string }> {
+  const status = form.get("status");
+  if (!isBookingStatus(status)) return { ok: false, message: "Unknown booking status." };
+  const { user, store } = await getAppContext();
+  const result = await setDinnerBookingStatus(store, user.id, idFrom(form), status);
+  if (result.ok) refreshAll();
+  return { ok: result.ok, message: result.message };
 }
 
 export async function createPlannerItemAction(_prev: FormState, form: FormData): Promise<FormState> {

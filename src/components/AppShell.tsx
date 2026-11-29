@@ -18,7 +18,40 @@ function pageTitle(pathname: string) {
   return { section: link.label, href: link.href, detail };
 }
 
-export function AppShell({ email, utilities, children }: { email: string; utilities: ReactNode; children: ReactNode }) {
+/** Your Google profile picture, or your initial if there isn't one (or it fails to load). */
+function Avatar({ email, url }: { email: string; url: string | null }) {
+  const [broken, setBroken] = useState(false);
+  if (url && !broken) {
+    return (
+      // A plain <img>: Google's picture links change, so there's nothing for Next's image optimiser to cache.
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={url}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setBroken(true)}
+        className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-stone-200"
+      />
+    );
+  }
+  return (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-semibold text-emerald-800 uppercase">
+      {email.charAt(0)}
+    </span>
+  );
+}
+
+export function AppShell({
+  email,
+  avatarUrl = null,
+  utilities,
+  children,
+}: {
+  email: string;
+  avatarUrl?: string | null;
+  utilities: ReactNode;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const title = pageTitle(pathname);
@@ -59,9 +92,7 @@ export function AppShell({ email, utilities, children }: { email: string; utilit
         <div className="mt-auto space-y-3 border-t border-stone-200 pt-3">
           <NavItem link={SETTINGS_LINK} onNavigate={close} />
           <div className="flex items-center gap-2.5 rounded-xl px-3 py-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-stone-200 text-xs font-semibold text-stone-600 uppercase">
-              {email.charAt(0)}
-            </span>
+            <Avatar email={email} url={avatarUrl} />
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs font-medium text-stone-700" title={email}>{email}</p>
               <form action="/api/auth/signout" method="post">

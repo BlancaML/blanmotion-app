@@ -1,5 +1,5 @@
 // One habit, as a 2-row card that works on any screen width:
-//   row 1: check circle · icon + full title · 🔥 streak
+//   row 1: check circle · icon + full title · ⚡ streak
 //   row 2: goal · schedule · points, the last 7 days (M T W T F S S), Edit / Archive
 
 import Link from "next/link";
@@ -18,6 +18,49 @@ export function scheduleLabel(days: string) {
   return order.filter((d) => days.includes(d)).map((d) => names[d]).join(", ");
 }
 
+type DayStatus = "done" | "todo" | "missed" | "off";
+
+/** done = solid green · todo (today, not yet) = dashed green · missed = empty box · off (not scheduled) = a small dot. */
+function dayStatus(d: { done: boolean; due: boolean }, isToday: boolean): DayStatus {
+  if (d.done) return "done";
+  if (!d.due) return "off";
+  return isToday ? "todo" : "missed";
+}
+
+const DAY_STYLE: Record<DayStatus, string> = {
+  done: "rounded-md bg-emerald-500 sm:rounded",
+  todo: "rounded-md border-2 border-dashed border-emerald-400 bg-white sm:rounded",
+  missed: "rounded-md border border-stone-300 bg-white sm:rounded",
+  off: "",
+};
+
+const DAY_LABEL: Record<DayStatus, string> = {
+  done: "done",
+  todo: "to do today",
+  missed: "missed",
+  off: "not scheduled",
+};
+
+/** The key for the little day boxes (shown once above the list). */
+export function HabitDayLegend() {
+  const item = (status: DayStatus, label: string) => (
+    <span className="inline-flex items-center gap-1.5">
+      <span className={`flex h-3 w-3 items-center justify-center ${DAY_STYLE[status]}`}>
+        {status === "off" && <span className="h-1 w-1 rounded-full bg-stone-300" />}
+      </span>
+      {label}
+    </span>
+  );
+  return (
+    <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500" aria-hidden>
+      {item("done", "Done")}
+      {item("todo", "To do today")}
+      {item("missed", "Missed")}
+      {item("off", "Day off")}
+    </p>
+  );
+}
+
 export function HabitRow({ habit: h, actions = true }: { habit: HabitView; actions?: boolean }) {
   return (
     <li className="py-3.5">
@@ -33,11 +76,11 @@ export function HabitRow({ habit: h, actions = true }: { habit: HabitView; actio
         </p>
         <span
           className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${
-            h.streak > 0 ? "bg-orange-50 text-orange-600 ring-1 ring-orange-200" : "text-stone-300"
+            h.streak > 0 ? "bg-amber-50 text-amber-700 ring-1 ring-amber-200" : "text-stone-300"
           }`}
-          title="Current streak"
+          title={h.streak > 0 ? `${h.streak}-day streak: done ${h.streak} scheduled ${h.streak === 1 ? "day" : "days"} in a row` : "No streak yet"}
         >
-          {h.streak > 0 ? `🔥 ${h.streak}` : "—"}
+          {h.streak > 0 ? `⚡ ${h.streak}` : "—"}
         </span>
       </div>
 
@@ -49,17 +92,16 @@ export function HabitRow({ habit: h, actions = true }: { habit: HabitView; actio
 
         {/* Last 7 days: spread across the card on phones, compact on bigger screens. */}
         <ol className="grid grid-cols-7 gap-1 sm:flex sm:gap-1" aria-label="Last 7 days">
-          {h.last7.map((d) => {
-            const status = d.done ? "done" : d.due ? "missed" : "not scheduled";
+          {h.last7.map((d, i) => {
+            const isToday = i === h.last7.length - 1;
+            const status = dayStatus(d, isToday);
             return (
-              <li key={d.date} className="flex flex-col items-center gap-0.5" title={`${formatShort(d.date)}: ${status}`}>
-                <span className="text-[10px] text-stone-400" aria-hidden>{WEEKDAY_LETTERS[weekdayOf(d.date)]}</span>
-                <span
-                  className={`h-5 w-full rounded-md sm:h-3.5 sm:w-3.5 sm:rounded ${
-                    d.done ? "bg-emerald-500" : d.due ? "bg-stone-200" : "bg-stone-100 ring-1 ring-stone-200 ring-inset"
-                  }`}
-                />
-                <span className="sr-only">{`${formatShort(d.date)}: ${status}`}</span>
+              <li key={d.date} className="flex flex-col items-center gap-0.5" title={`${formatShort(d.date)}: ${DAY_LABEL[status]}`}>
+                <span className={`text-[10px] ${d.due ? "text-stone-500" : "text-stone-300"}`} aria-hidden>{WEEKDAY_LETTERS[weekdayOf(d.date)]}</span>
+                <span className={`flex h-5 w-full items-center justify-center sm:h-3.5 sm:w-3.5 ${DAY_STYLE[status]}`}>
+                  {status === "off" && <span className="h-1 w-1 rounded-full bg-stone-300" aria-hidden />}
+                </span>
+                <span className="sr-only">{`${formatShort(d.date)}: ${DAY_LABEL[status]}`}</span>
               </li>
             );
           })}

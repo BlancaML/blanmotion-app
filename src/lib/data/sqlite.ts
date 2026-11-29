@@ -5,6 +5,7 @@
 import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
+import { bookingStatusFromRow, defaultBookingStatus, isBookingStatus, type BookingStatus } from "../booking-status";
 import type { CategoryId } from "../categories";
 import type { ISODate } from "../dates";
 import { DEFAULT_QUOTES } from "./defaults";
@@ -31,6 +32,7 @@ import type {
   PlaceCategory,
   PlaceFilter,
   PlaceLocation,
+  PlaceStatus,
   PointsEntry,
   Quote,
   Recommendation,
@@ -79,7 +81,8 @@ CREATE TABLE IF NOT EXISTS planner_items (
   external_calendar_id INTEGER,
   external_uid   TEXT,
   external_label TEXT,
-  external_color TEXT
+  external_color TEXT,
+  booking_status TEXT
 );
 
 CREATE TABLE IF NOT EXISTS connected_calendars (
@@ -161,6 +164,8 @@ CREATE TABLE IF NOT EXISTS saved_places (
   booking_url     TEXT,
   phone           TEXT,
   email           TEXT,
+  booking_status  TEXT,
+  status          TEXT    NOT NULL DEFAULT 'favorite' CHECK (status IN ('favorite', 'wishlist')),
   created_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -220,6 +225,12 @@ const toPlannerItem = (r: Row): PlannerItem => ({
           color: (r.external_color as string | null) ?? "#78716c",
         }
       : null,
+  bookingStatus: bookingStatusFromRow({
+    category: r.category as string,
+    external: r.external_uid,
+    bookingStatus: r.booking_status,
+    notes: (r.notes as string | null) ?? null,
+  }),
 });
 
 const toCalendar = (r: Row): ConnectedCalendar => ({
@@ -284,6 +295,8 @@ const toPlace = (r: Row): SavedPlace => ({
   phone: (r.phone as string | null) ?? null,
   email: (r.email as string | null) ?? null,
   priceRange: (r.price_range as PriceRange | null) ?? null,
+  bookingStatus: isBookingStatus(r.booking_status) ? r.booking_status : null,
+  status: r.status === "wishlist" ? "wishlist" : "favorite",
   createdAt: r.created_at as string,
 });
 
@@ -364,11 +377,18 @@ export class SqliteStore implements DataStore {
       if (!columns.has(name)) this.db.exec(`ALTER TABLE saved_places ADD COLUMN ${name} TEXT`);
     };
     this.db.transaction(() => {
-      for (const name of ["region", "country", "booking_platform", "booking_url", "phone", "email", "price_range"]) addColumn(name);
+      for (const name of ["region", "country", "booking_platform", "booking_url", "phone", "email", "price_range", "booking_status"]) addColumn(name);
+      // Favourite Places vs Wishlist: every place saved before this existed is a favourite.
+      if (!columns.has("status")) this.db.exec("ALTER TABLE saved_places ADD COLUMN status TEXT NOT NULL DEFAULT 'favorite'");
       const plannerColumns = (this.db.prepare("PRAGMA table_info(planner_items)").all() as { name: string }[]).map((c) => c.name);
-      for (const [name, type] of [["external_calendar_id", "INTEGER"], ["external_uid", "TEXT"], ["external_label", "TEXT"], ["external_color", "TEXT"]]) {
+      for (const [name, type] of [["external_calendar_id", "INTEGER"], ["external_uid", "TEXT"], ["external_label", "TEXT"], ["external_color", "TEXT"], ["booking_status", "TEXT"]]) {
         if (!plannerColumns.includes(name)) this.db.exec(`ALTER TABLE planner_items ADD COLUMN ${name} ${type}`);
       }
+      // Older dinners get a status from their note ("✅ Booked …" → booked, otherwise pending).
+      this.db.exec(
+        `UPDATE planner_items SET booking_status = CASE WHEN notes LIKE '%✅ Booked%' THEN 'booked' ELSE 'pending' END
+         WHERE category = 'dinner' AND external_uid IS NULL AND booking_status IS NULL`,
+      );
       // NULLs never clash, so your own items (no uid) are unaffected.
       this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_planner_external ON planner_items (user_id, external_uid)");
       const recColumns = (this.db.prepare("PRAGMA table_info(recommendations)").all() as { name: string }[]).map((c) => c.name);
@@ -461,7 +481,7 @@ export class SqliteStore implements DataStore {
 
   async listPlannerItems(
     userId: string,
-    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean } = {},
+    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean; limit?: number } = {},
   ) {
     const where = ["user_id = ?"];
     const params: unknown[] = [userId];
@@ -485,7 +505,7 @@ export class SqliteStore implements DataStore {
     const rows = this.db
       .prepare(
         `SELECT * FROM planner_items WHERE ${where.join(" AND ")}
-         ORDER BY date, COALESCE(start_time, '99:99'), id`,
+         ORDER BY date, COALESCE(start_time, '99:99'), id${filter.limit ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : ""}`,
       )
       .all(...params) as Row[];
     return rows.map(toPlannerItem);
@@ -501,8 +521,8 @@ export class SqliteStore implements DataStore {
   async insertPlannerItem(userId: string, item: NewPlannerItem) {
     const info = this.db
       .prepare(
-        `INSERT INTO planner_items (user_id, title, category, date, start_time, end_time, location, notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO planner_items (user_id, title, category, date, start_time, end_time, location, notes, booking_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -513,6 +533,7 @@ export class SqliteStore implements DataStore {
         item.endTime,
         item.location,
         item.notes,
+        defaultBookingStatus(item.category, item.bookingStatus),
       );
     return (await this.getPlannerItem(userId, Number(info.lastInsertRowid)))!;
   }
@@ -527,11 +548,32 @@ export class SqliteStore implements DataStore {
     this.db
       .prepare(
         `UPDATE planner_items
-         SET title = ?, category = ?, date = ?, start_time = ?, end_time = ?, location = ?, notes = ?
+         SET title = ?, category = ?, date = ?, start_time = ?, end_time = ?, location = ?, notes = ?,
+             -- Dinners keep their status unless a new one is given; other events have none.
+             booking_status = CASE WHEN ? = 'dinner' THEN COALESCE(?, booking_status, 'pending') ELSE NULL END
          WHERE user_id = ? AND id = ?`,
       )
-      .run(item.title, item.category, item.date, item.startTime, item.endTime, item.location, item.notes, userId, id);
+      .run(
+        item.title, item.category, item.date, item.startTime, item.endTime, item.location, item.notes,
+        item.category, isBookingStatus(item.bookingStatus) ? item.bookingStatus : null, userId, id,
+      );
     return this.getPlannerItem(userId, id);
+  }
+
+  async setPlannerBookingStatus(userId: string, id: number, status: BookingStatus, notes: string | null) {
+    this.db
+      .prepare("UPDATE planner_items SET booking_status = ?, notes = ? WHERE user_id = ? AND id = ? AND category = 'dinner' AND external_uid IS NULL")
+      .run(status, notes, userId, id);
+    return this.getPlannerItem(userId, id);
+  }
+
+  async setPlaceBookingStatus(userId: string, match: { name: string; city: string | null }, status: BookingStatus) {
+    const info = match.city
+      ? this.db
+          .prepare("UPDATE saved_places SET booking_status = ? WHERE user_id = ? AND lower(name) = lower(?) AND lower(city) = lower(?)")
+          .run(status, userId, match.name, match.city)
+      : this.db.prepare("UPDATE saved_places SET booking_status = ? WHERE user_id = ? AND lower(name) = lower(?)").run(status, userId, match.name);
+    return info.changes;
   }
 
   async deletePlannerItem(userId: string, id: number) {
@@ -563,6 +605,10 @@ export class SqliteStore implements DataStore {
       where.push("rating >= ?");
       params.push(filter.minRating);
     }
+    if (filter.status) {
+      where.push("status = ?");
+      params.push(filter.status);
+    }
     const rows = this.db
       .prepare(`SELECT * FROM saved_places WHERE ${where.join(" AND ")} ORDER BY rating DESC, name COLLATE NOCASE`)
       .all(...params) as Row[];
@@ -580,10 +626,10 @@ export class SqliteStore implements DataStore {
     const info = this.db
       .prepare(
         `INSERT INTO saved_places (user_id, name, region, country, city, category, rating, notes, maps_url,
-           google_place_id, booking_platform, booking_url, phone, email, price_range)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           google_place_id, booking_platform, booking_url, phone, email, price_range, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(userId, ...placeValues(p));
+      .run(userId, ...placeValues(p), p.status === "wishlist" ? "wishlist" : "favorite");
     return (await this.getPlace(userId, Number(info.lastInsertRowid)))!;
   }
 
@@ -591,10 +637,18 @@ export class SqliteStore implements DataStore {
     this.db
       .prepare(
         `UPDATE saved_places SET name = ?, region = ?, country = ?, city = ?, category = ?, rating = ?, notes = ?,
-           maps_url = ?, google_place_id = ?, booking_platform = ?, booking_url = ?, phone = ?, email = ?, price_range = ?
+           maps_url = ?, google_place_id = ?, booking_platform = ?, booking_url = ?, phone = ?, email = ?, price_range = ?,
+           status = COALESCE(?, status)
          WHERE user_id = ? AND id = ?`,
       )
-      .run(...placeValues(p), userId, id);
+      .run(...placeValues(p), p.status ?? null, userId, id);
+    return this.getPlace(userId, id);
+  }
+
+  async setPlaceStatus(userId: string, id: number, status: PlaceStatus, rating?: number) {
+    this.db
+      .prepare("UPDATE saved_places SET status = ?, rating = COALESCE(?, rating) WHERE user_id = ? AND id = ?")
+      .run(status, rating ?? null, userId, id);
     return this.getPlace(userId, id);
   }
 

@@ -8,6 +8,7 @@
 // Every method is `async` (returns a Promise) because a cloud database is
 // always asynchronous — so the rest of the code won't need to change later.
 
+import type { BookingStatus } from "../booking-status";
 import type { ISODate } from "../dates";
 import type { CategoryId } from "../categories";
 import type { Recipe } from "../recipes";
@@ -42,12 +43,17 @@ export type PlannerItem = {
   createdAt: string;
   /** Set for events copied in from a connected Google / Apple calendar (read-mostly: the next sync refreshes them). */
   external: { calendarId: number; uid: string; label: string; color: string } | null;
+  /** Restaurants (category "dinner") only: ⏳ "pending" until you've booked a table, then ✅ "booked". null for other events. */
+  bookingStatus: BookingStatus | null;
 };
 
 export type NewPlannerItem = Pick<
   PlannerItem,
   "title" | "category" | "date" | "startTime" | "endTime" | "location" | "notes"
->;
+> & {
+  /** Leave out to use the default: "pending" for dinners (or keep the current status when editing), none otherwise. */
+  bookingStatus?: BookingStatus | null;
+};
 
 export type RecommendationKind = "meal" | "book" | "place";
 
@@ -86,12 +92,15 @@ export type Mood = "calm" | "energized" | "focused" | "gentle";
 
 export type Quote = { id: number; text: string; author: string; mood: Mood };
 
-export type PlaceCategory = "restaurant" | "cafe" | "bar" | "sight" | "museum" | "park" | "beach" | "shop" | "other";
+export type PlaceCategory = "restaurant" | "cafe" | "bar" | "sight" | "museum" | "park" | "beach" | "shop" | "ski_resort" | "other";
 
 export type PriceRange = "$" | "$$" | "$$$" | "$$$$";
 
 /** How a restaurant takes reservations. "phone" = no online booking (phone / email only). */
 export type BookingPlatform = "google" | "thefork" | "sevenrooms" | "phone";
+
+/** ❤️ "favorite" = a place you've been and love (rated); ✨ "wishlist" = somewhere you'd like to go. */
+export type PlaceStatus = "favorite" | "wishlist";
 
 /** A restaurant or spot you've saved, with your own 1–5 star rating. */
 export type SavedPlace = {
@@ -111,6 +120,10 @@ export type SavedPlace = {
   bookingUrl: string | null; // the restaurant's page on that platform, if you saved it
   phone: string | null;
   email: string | null;
+  /** Set from the planner: whether your latest dinner plan here is booked. */
+  bookingStatus: BookingStatus | null;
+  /** Favourite Places or Wishlist (older places count as favourites). */
+  status: PlaceStatus;
   createdAt: string;
 };
 
@@ -118,7 +131,10 @@ export type NewSavedPlace = Pick<
   SavedPlace,
   | "name" | "region" | "country" | "city" | "category" | "rating" | "notes" | "mapsUrl" | "googlePlaceId"
   | "bookingPlatform" | "bookingUrl" | "phone" | "email" | "priceRange"
->;
+> & {
+  /** Leave out for "favorite" on a new place (or to keep the current one when editing). */
+  status?: PlaceStatus;
+};
 
 /** A calendar connected to the planner: one of your Google calendars, or an Apple / other .ics link. */
 export type CalendarKind = "google" | "ics";
@@ -159,6 +175,7 @@ export type PlaceFilter = {
   city?: string;
   category?: PlaceCategory;
   minRating?: number;
+  status?: PlaceStatus;
 };
 
 /** One row per city you've saved places in, with its country and region. */
@@ -200,13 +217,17 @@ export interface DataStore {
   // Planner / calendar
   listPlannerItems(
     userId: string,
-    filter?: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean },
+    filter?: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean; limit?: number },
   ): Promise<PlannerItem[]>;
   getPlannerItem(userId: string, id: number): Promise<PlannerItem | null>;
   insertPlannerItem(userId: string, item: NewPlannerItem): Promise<PlannerItem>;
   setPlannerItemDone(userId: string, id: number, done: boolean): Promise<void>;
   updatePlannerItem(userId: string, id: number, item: NewPlannerItem): Promise<PlannerItem | null>;
   deletePlannerItem(userId: string, id: number): Promise<void>;
+  /** Change a dinner's booking status and its note together. */
+  setPlannerBookingStatus(userId: string, id: number, status: BookingStatus, notes: string | null): Promise<PlannerItem | null>;
+  /** Mark your saved restaurant(s) with this name (and city, if known) as booked / pending. Returns how many changed. */
+  setPlaceBookingStatus(userId: string, match: { name: string; city: string | null }, status: BookingStatus): Promise<number>;
 
   // Saved places (sorted best-rated first)
   listPlaces(userId: string, filter?: PlaceFilter): Promise<SavedPlace[]>;
@@ -214,6 +235,8 @@ export interface DataStore {
   insertPlace(userId: string, place: NewSavedPlace): Promise<SavedPlace>;
   updatePlace(userId: string, id: number, place: NewSavedPlace): Promise<SavedPlace | null>;
   deletePlace(userId: string, id: number): Promise<void>;
+  /** Move a place between Favourite Places and Wishlist (optionally with your rating once you've been). */
+  setPlaceStatus(userId: string, id: number, status: PlaceStatus, rating?: number): Promise<SavedPlace | null>;
   /** How many places you've saved in each city (with its country and region), for the filters. */
   listPlaceLocations(userId: string): Promise<PlaceLocation[]>;
 

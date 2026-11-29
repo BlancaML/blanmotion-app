@@ -1,6 +1,10 @@
 // Life, Calendar & Appointments Planner ("/planner").
 // The web address remembers your choices, e.g. /planner?month=2026-12&cat=bills&date=2026-12-03
 
+import { QuickAddButton } from "@/components/QuickAddButton";
+import { categoryPillHref, plannerFocus } from "@/lib/planner-view";
+import { nextEventDate } from "@/lib/services/planner";
+import { BookingReturnPrompt } from "@/components/DinnerBooking";
 import Link from "next/link";
 import { AddPlannerItemForm } from "@/components/AddPlannerItemForm";
 import { CalendarSyncButton } from "@/components/CalendarSyncDialog";
@@ -16,8 +20,8 @@ import {
   formatLong,
   formatMonth,
   formatShort,
-  isValidISODate,
   monthGrid,
+  shiftMonth,
   relativeDayLabel,
 } from "@/lib/dates";
 import type { PlannerItem } from "@/lib/data/types";
@@ -40,15 +44,20 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
   const { user, store, today } = await getAppContext();
 
   const cat: CategoryId | undefined = isCategoryId(one(params.cat)) ? (one(params.cat) as CategoryId) : undefined;
-  const selected = isValidISODate(one(params.date)) ? one(params.date)! : today;
-  const monthParam = one(params.month);
-  const [year, month] = (monthParam && /^\d{4}-\d{2}$/.test(monthParam) ? monthParam : selected.slice(0, 7))
-    .split("-")
-    .map(Number);
+  // A category pill jumps to that category's next event; "All" and plain visits show today.
+  const upcoming = cat ? await nextEventDate(store, user.id, cat, today) : null;
+  const { selected, year, month } = plannerFocus({
+    today,
+    category: cat,
+    dateParam: one(params.date),
+    monthParam: one(params.month),
+    nextEventDate: upcoming,
+  });
+  const category = cat ? getCategory(cat) : null;
 
-  const monthKey = `${year}-${String(month).padStart(2, "0")}`;
-  const prevMonth = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
-  const nextMonth = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  const monthKey = shiftMonth(year, month, 0);
+  const prevMonth = shiftMonth(year, month, -1);
+  const nextMonth = shiftMonth(year, month, 1);
 
   // Build links that keep the other filters as they are.
   const href = (changes: Record<string, string | undefined>) => {
@@ -90,7 +99,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
       {/* Category filters: one swipeable row on phones, wrapped on bigger screens */}
       <div className="-mx-4 mb-6 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0">
         <Link
-          href={href({ cat: undefined })}
+          href={categoryPillHref(undefined)}
           className={`rounded-full border px-3 py-1 text-xs font-medium ${
             !cat ? "border-stone-900 bg-stone-900 text-white" : "border-stone-200 bg-white text-stone-600 hover:bg-stone-50"
           }`}
@@ -100,7 +109,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
         {CATEGORIES.map((c) => (
           <Link
             key={c.id}
-            href={href({ cat: cat === c.id ? undefined : c.id })}
+            href={categoryPillHref(cat === c.id ? undefined : c.id)}
             className={`rounded-full border px-3 py-1 text-xs font-medium ${
               cat === c.id ? "border-stone-900 bg-stone-900 text-white" : `${c.color} hover:brightness-95`
             }`}
@@ -178,6 +187,22 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
             </div>
           </Card>
 
+          {/* A category with nothing coming up: say so, and offer to add one. */}
+          {category && !upcoming && (
+            <section
+              aria-live="polite"
+              className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-stone-300 bg-white p-5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p className="text-sm font-semibold text-stone-800">
+                  <span aria-hidden>{category.icon}</span> Nothing set on calendar for {category.label}
+                </p>
+                <p className="mt-0.5 text-xs text-stone-500">No upcoming {category.label.toLowerCase()} events from today on.</p>
+              </div>
+              <QuickAddButton targetId="add-event">+ Add {category.label}</QuickAddButton>
+            </section>
+          )}
+
           {/* The selected day, right under the calendar (so on phones it appears where you tapped). */}
           <section id="day" aria-live="polite" className="scroll-mt-24 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -200,7 +225,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
               </ul>
             )}
             {/* key: a fresh form (with the right date) every time you pick another day */}
-            <details key={selected} className="group mt-3 rounded-xl border border-dashed border-stone-300 [&_summary]:cursor-pointer">
+            <details key={`${selected}-${cat ?? "all"}`} id="add-event" className="group mt-3 rounded-xl border border-dashed border-stone-300 [&_summary]:cursor-pointer">
               <summary className="list-none px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50/50 [&::-webkit-details-marker]:hidden">
                 + Add event on {formatShort(selected)}
               </summary>
@@ -236,7 +261,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
 
         <div className="space-y-6">
           <div id="concierge" className="scroll-mt-24">
-            <Card title="AI dinner concierge" icon="🤖">
+            <Card title="AI restaurant concierge" icon="🤖">
               <ConciergePanel
                 provider={settings.llmProvider}
                 // Only yes/no about keys is sent to the browser, never the key itself.
@@ -250,9 +275,10 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
             </Card>
           </div>
 
-          <Card title="Upcoming reservations" icon="🍽️">
+          <Card title="Restaurant reservations" icon="🍽️">
+            <BookingReturnPrompt pendingIds={reservations.filter((r) => r.bookingStatus === "pending").map((r) => r.id)} />
             {reservations.length === 0 ? (
-              <EmptyState>No dinner plans yet. Ask the concierge above!</EmptyState>
+              <EmptyState>No lunch or dinner plans yet. Ask the concierge above!</EmptyState>
             ) : (
               <ul className="divide-y divide-stone-100">
                 {reservations.slice(0, 5).map((item) => (

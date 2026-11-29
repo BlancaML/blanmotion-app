@@ -5,6 +5,7 @@
 // also checks every query in the database. Every query ALSO filters by user_id, so the same class
 // is safe with the server-only "service" client (used by the calendar feed, which has no sign-in).
 
+import { bookingStatusFromRow, isBookingStatus, type BookingStatus } from "../booking-status";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CategoryId } from "../categories";
 import type { ISODate } from "../dates";
@@ -28,6 +29,7 @@ import type {
   PlaceCategory,
   PlaceFilter,
   PlaceLocation,
+  PlaceStatus,
   PlannerItem,
   PointsEntry,
   Quote,
@@ -39,6 +41,8 @@ import type {
 } from "./types";
 
 type Row = Record<string, unknown>;
+
+let warnedMissingColumn = false;
 
 export class SupabaseError extends Error {
   constructor(action: string, detail: string) {
@@ -94,6 +98,8 @@ export const toPlannerItem = (r: Row): PlannerItem => ({
           color: str(r.external_color) ?? "#78716c",
         }
       : null,
+  // If the live database doesn't have booking_status yet, the status is read back from the note.
+  bookingStatus: bookingStatusFromRow({ category: String(r.category), external: r.external_uid, bookingStatus: r.booking_status, notes: str(r.notes) }),
 });
 
 export const toRecommendation = (r: Row): Recommendation => ({
@@ -137,6 +143,8 @@ export const toPlace = (r: Row): SavedPlace => ({
   bookingUrl: str(r.booking_url),
   phone: str(r.phone),
   email: str(r.email),
+  bookingStatus: isBookingStatus(r.booking_status) ? r.booking_status : null,
+  status: r.status === "wishlist" ? "wishlist" : "favorite",
   createdAt: String(r.created_at),
 });
 
@@ -166,6 +174,29 @@ const plannerRow = (i: NewPlannerItem) => ({
   location: i.location,
   notes: i.notes,
 });
+
+/** booking_status to send with an insert / update (left out on an update that should keep the current status). */
+const bookingStatusField = (i: NewPlannerItem, mode: "insert" | "update"): { booking_status?: BookingStatus | null } => {
+  if (i.category !== "dinner") return { booking_status: null };
+  if (isBookingStatus(i.bookingStatus)) return { booking_status: i.bookingStatus };
+  return mode === "insert" ? { booking_status: "pending" } : {};
+};
+
+/** True when Postgres / PostgREST says this column doesn't exist yet (schema.sql not re-run). */
+export const isMissingColumn = (error: { message: string; code?: string } | null, column: string) =>
+  Boolean(error && error.message.includes(column) && (error.code === "PGRST204" || error.code === "42703" || /column/i.test(error.message)));
+
+export const isMissingBookingColumn = (error: { message: string; code?: string } | null) => isMissingColumn(error, "booking_status");
+
+/** The places.status column (Favourite Places vs Wishlist). */
+export const isMissingStatusColumn = (error: { message: string; code?: string } | null) => isMissingColumn(error, "status");
+
+let warnedMissingStatus = false;
+function warnMissingStatus() {
+  if (warnedMissingStatus) return;
+  warnedMissingStatus = true;
+  console.warn("[supabase] places.status column missing: re-run supabase/schema.sql to turn on the Wishlist. Every place counts as a favourite meanwhile.");
+}
 
 export const toCalendar = (r: Row): ConnectedCalendar => ({
   id: id(r.id),
@@ -201,6 +232,25 @@ export class SupabaseStore implements DataStore {
   private check<T>(action: string, result: { data: T; error: { message: string; code?: string } | null }): T {
     if (result.error) throw new SupabaseError(action, result.error.message);
     return result.data;
+  }
+
+  /**
+   * Run a write that includes booking_status; if the live database hasn't got that column yet,
+   * run it again without it (the note still says "not booked yet" / "✅ Booked", so nothing is lost).
+   */
+  private async withBookingFallback<T>(
+    row: Row,
+    run: (row: Row) => PromiseLike<{ data: T; error: { message: string; code?: string } | null }>,
+  ) {
+    const first = await run(row);
+    if (!isMissingBookingColumn(first.error) || !("booking_status" in row)) return first;
+    if (!warnedMissingColumn) {
+      warnedMissingColumn = true;
+      console.warn("[supabase] booking_status column missing: re-run supabase/schema.sql. Using the note text meanwhile.");
+    }
+    const rest = { ...row };
+    delete rest.booking_status;
+    return run(rest);
   }
 
   // ---------- Habits ----------
@@ -269,7 +319,7 @@ export class SupabaseStore implements DataStore {
 
   async listPlannerItems(
     userId: string,
-    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean } = {},
+    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean; limit?: number } = {},
   ) {
     let q = this.db.from("planner_items").select("*").eq("user_id", userId);
     if (filter.from) q = q.gte("date", filter.from);
@@ -277,6 +327,7 @@ export class SupabaseStore implements DataStore {
     if (filter.category) q = q.eq("category", filter.category);
     if (filter.done !== undefined) q = q.eq("done", filter.done);
     if (filter.includeExternal === false) q = q.is("external_uid", null);
+    if (filter.limit) q = q.limit(Math.max(1, Math.floor(filter.limit)));
     const rows = (this.check("list planner items", await q.order("date").order("start_time", { nullsFirst: false }).order("id")) as Row[]).map(toPlannerItem);
     return rows;
   }
@@ -287,7 +338,10 @@ export class SupabaseStore implements DataStore {
   }
 
   async insertPlannerItem(userId: string, item: NewPlannerItem) {
-    return toPlannerItem(this.check("add to the planner", await this.db.from("planner_items").insert({ user_id: userId, ...plannerRow(item) }).select().single()) as Row);
+    const row = { user_id: userId, ...plannerRow(item), ...bookingStatusField(item, "insert") };
+    return toPlannerItem(
+      this.check("add to the planner", await this.withBookingFallback(row, (r) => this.db.from("planner_items").insert(r).select().single())) as Row,
+    );
   }
 
   async setPlannerItemDone(userId: string, itemId: number, done: boolean) {
@@ -297,9 +351,37 @@ export class SupabaseStore implements DataStore {
   async updatePlannerItem(userId: string, itemId: number, item: NewPlannerItem) {
     const data = this.check(
       "update a planner item",
-      await this.db.from("planner_items").update(plannerRow(item)).eq("user_id", userId).eq("id", itemId).select().maybeSingle(),
+      await this.withBookingFallback({ ...plannerRow(item), ...bookingStatusField(item, "update") }, (r) =>
+        this.db.from("planner_items").update(r).eq("user_id", userId).eq("id", itemId).select().maybeSingle(),
+      ),
     );
     return data ? toPlannerItem(data as Row) : null;
+  }
+
+  async setPlannerBookingStatus(userId: string, itemId: number, status: BookingStatus, notes: string | null) {
+    const data = this.check(
+      "update a booking",
+      await this.withBookingFallback({ booking_status: status, notes }, (r) =>
+        this.db
+          .from("planner_items")
+          .update(r)
+          .eq("user_id", userId)
+          .eq("id", itemId)
+          .eq("category", "dinner")
+          .is("external_uid", null)
+          .select()
+          .maybeSingle(),
+      ),
+    );
+    return data ? toPlannerItem(data as Row) : null;
+  }
+
+  async setPlaceBookingStatus(userId: string, match: { name: string; city: string | null }, status: BookingStatus) {
+    let q = this.db.from("places").update({ booking_status: status }).eq("user_id", userId).ilike("name", escapeLike(match.name));
+    if (match.city) q = q.ilike("city", escapeLike(match.city));
+    const result = await q.select("id");
+    if (isMissingBookingColumn(result.error)) return 0; // column not added yet: the planner still works
+    return (this.check("update a saved place", result) as Row[]).length;
   }
 
   async deletePlannerItem(userId: string, itemId: number) {
@@ -309,13 +391,22 @@ export class SupabaseStore implements DataStore {
   // ---------- Places ----------
 
   async listPlaces(userId: string, filter: PlaceFilter = {}) {
-    let q = this.db.from("places").select("*").eq("user_id", userId);
-    if (filter.region) q = q.ilike("region", escapeLike(filter.region));
-    if (filter.country) q = q.ilike("country", escapeLike(filter.country));
-    if (filter.city) q = q.ilike("city", escapeLike(filter.city));
-    if (filter.category) q = q.eq("category", filter.category);
-    if (filter.minRating) q = q.gte("rating", filter.minRating);
-    const rows = (this.check("list places", await q.order("rating", { ascending: false })) as Row[]).map(toPlace);
+    const query = (withStatus: boolean) => {
+      let q = this.db.from("places").select("*").eq("user_id", userId);
+      if (filter.region) q = q.ilike("region", escapeLike(filter.region));
+      if (filter.country) q = q.ilike("country", escapeLike(filter.country));
+      if (filter.city) q = q.ilike("city", escapeLike(filter.city));
+      if (filter.category) q = q.eq("category", filter.category);
+      if (filter.minRating) q = q.gte("rating", filter.minRating);
+      if (withStatus && filter.status) q = q.eq("status", filter.status);
+      return q.order("rating", { ascending: false });
+    };
+    let result = await query(true);
+    if (filter.status && isMissingStatusColumn(result.error)) {
+      warnMissingStatus();
+      result = await query(false);
+    }
+    const rows = (this.check("list places", result) as Row[]).map(toPlace).filter((p) => !filter.status || p.status === filter.status);
     // Same order as SQLite: best rated first, then A–Z ignoring capitals.
     return rows.sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   }
@@ -325,12 +416,38 @@ export class SupabaseStore implements DataStore {
     return data ? toPlace(data as Row) : null;
   }
 
+  /** A place write that includes `status`; without the column yet, it's saved without it (as a favourite). */
+  private async withStatusFallback<T>(row: Row, run: (row: Row) => PromiseLike<{ data: T; error: { message: string; code?: string } | null }>) {
+    const first = await run(row);
+    if (!("status" in row) || !isMissingStatusColumn(first.error)) return first;
+    warnMissingStatus();
+    const rest = { ...row };
+    delete rest.status;
+    return run(rest);
+  }
+
   async insertPlace(userId: string, p: NewSavedPlace) {
-    return toPlace(this.check("save a place", await this.db.from("places").insert({ user_id: userId, ...placeRow(p) }).select().single()) as Row);
+    const row = { user_id: userId, ...placeRow(p), status: p.status ?? "favorite" };
+    return toPlace(this.check("save a place", await this.withStatusFallback(row, (r) => this.db.from("places").insert(r).select().single())) as Row);
   }
 
   async updatePlace(userId: string, placeId: number, p: NewSavedPlace) {
-    const data = this.check("update a place", await this.db.from("places").update(placeRow(p)).eq("user_id", userId).eq("id", placeId).select().maybeSingle());
+    const row: Row = { ...placeRow(p), ...(p.status ? { status: p.status } : {}) };
+    const data = this.check(
+      "update a place",
+      await this.withStatusFallback(row, (r) => this.db.from("places").update(r).eq("user_id", userId).eq("id", placeId).select().maybeSingle()),
+    );
+    return data ? toPlace(data as Row) : null;
+  }
+
+  async setPlaceStatus(userId: string, placeId: number, status: PlaceStatus, rating?: number) {
+    const row: Row = { status, ...(rating ? { rating } : {}) };
+    const result = await this.db.from("places").update(row).eq("user_id", userId).eq("id", placeId).select().maybeSingle();
+    if (isMissingStatusColumn(result.error)) {
+      warnMissingStatus();
+      throw new SupabaseError("move a place", "the Wishlist needs one database update: run supabase/schema.sql again in the Supabase SQL editor");
+    }
+    const data = this.check("move a place", result);
     return data ? toPlace(data as Row) : null;
   }
 

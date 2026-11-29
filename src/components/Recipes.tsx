@@ -24,6 +24,7 @@ export function RecipeBadges({ recipe }: { recipe: Recipe }) {
       <span className={`${pill} ${DIFFICULTY_STYLE[recipe.difficulty]}`}>{recipe.difficulty}</span>
       {recipe.tag && <span className={`${pill} bg-white text-stone-500 ring-stone-200`}>{recipe.tag}</span>}
       {recipe.source === "ai" && <span className={`${pill} bg-violet-50 text-violet-700 ring-violet-200`}>✨ AI recipe</span>}
+      {recipe.source === "quick" && <span className={`${pill} bg-sky-50 text-sky-700 ring-sky-200`}>🧺 From your fridge</span>}
     </div>
   );
 }

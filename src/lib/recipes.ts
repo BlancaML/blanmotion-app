@@ -1,4 +1,4 @@
-// Recipes for Weekly Ideas: a built-in catalogue (works with no AI key), fridge matching,
+// Recipes for Ideas: a built-in catalogue (works with no AI key), fridge matching,
 // and the validator for recipes written by an AI. Plain data and functions, safe in the browser too.
 
 export type Difficulty = "Easy" | "Medium" | "Hard";
@@ -21,7 +21,8 @@ export type Recipe = {
   servings: number;
   ingredients: RecipeIngredient[];
   steps: string[];
-  source: "catalog" | "ai";
+  /** catalog = built-in recipe book, ai = written by an AI, quick = built on the spot from your fridge (no AI). */
+  source: "catalog" | "ai" | "quick";
 };
 
 const i = (quantity: string, name: string, key?: string): RecipeIngredient => ({ name, quantity, key });

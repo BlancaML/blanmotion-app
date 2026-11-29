@@ -118,6 +118,15 @@ describe("supabase/schema.sql (real Postgres via PGlite)", () => {
   it("checks price ranges, ratings and time formats", async () => {
     await expect(as(ALICE, "insert into public.places (name, city, category, rating) values ('X', 'Rome', 'restaurant', 6)")).rejects.toThrow(/check/);
     await expect(as(ALICE, "insert into public.places (name, city, category, rating, price_range) values ('X', 'Rome', 'restaurant', 4, '$$$$$')")).rejects.toThrow(/check/);
+    await expect(as(ALICE, "insert into public.places (name, city, category, rating) values ('X', 'Rome', 'volcano', 4)")).rejects.toThrow(/check/);
+    await as(ALICE, "insert into public.places (name, city, country, region, category, rating) values ('Tetnuldi', 'Mestia', 'Georgia', 'Europe', 'ski_resort', 5)");
+    await expect(as(ALICE, "insert into public.planner_items (title, category, date, booking_status) values ('X', 'dinner', '2026-12-01', 'maybe')")).rejects.toThrow(/check/);
+    await as(ALICE, "insert into public.planner_items (title, category, date, booking_status) values ('Dinner at X', 'dinner', '2026-12-01', 'pending')");
+    await as(ALICE, "update public.places set booking_status = 'booked' where name = 'Tetnuldi'");
+    // ❤️ Favourite Places vs ✨ Wishlist: existing places default to 'favorite', only the two lists are allowed.
+    expect((await as<{ status: string }>(ALICE, "select status from public.places where name = 'Tetnuldi'"))[0].status).toBe("favorite");
+    await as(ALICE, "update public.places set status = 'wishlist' where name = 'Tetnuldi'");
+    await expect(as(ALICE, "update public.places set status = 'maybe' where name = 'Tetnuldi'")).rejects.toThrow(/check/);
     await expect(as(ALICE, "insert into public.planner_items (title, category, date, start_time) values ('X', 'personal', '2026-12-01', '9am')")).rejects.toThrow(/check/);
   });
 });

@@ -59,6 +59,7 @@ export function locationFromGoogle(p: Pick<GooglePlace, "addressComponents" | "f
 
 export function categoryFromGoogleType(type: string | undefined): PlaceCategory {
   if (!type) return "other";
+  if (type === "ski_resort") return "ski_resort";
   if (type.includes("restaurant") || type === "meal_takeaway") return "restaurant";
   if (type.includes("cafe") || type.includes("coffee") || type === "bakery") return "cafe";
   if (type.includes("bar") || type === "night_club" || type === "pub") return "bar";

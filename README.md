@@ -14,11 +14,11 @@ It was built as an exercise in working with an AI assistant to build, test and u
 | Page | Address | What you can do |
 | --- | --- | --- |
 | **Sign in** | `/login` | Sign in with the demo account, or try the "blocked" email to see the access-restricted screen. |
-| **Today** | `/` | See which habits are due, today's schedule, upcoming birthdays and bills, a quote for the day (you can pick a mood), your points, streaks, level and rewards. |
+| **Today** | `/` | See which habits are due, today's schedule, **Coming up** (everything on your calendar in the next 14 days, every category; multi-day trips shown once), a quote for the day (you can pick a mood), your points, streaks, level and rewards. |
 | **Habits** | `/habits` | Check off habits, see the last 7 days and your streaks, add your own habits, **edit** them (name, icon, goal, points, days), archive them or **delete** them, and see your recent points. |
-| **Planner** | `/planner` | A month calendar plus a 30-day agenda across 13 categories (including 🍳 Home Cooking) (Working Hours, Birthdays, Bills, Medical, Trips…). You can filter by category, add, **edit**, tick off and delete items. Tapping a day shows its agenda right under the calendar, with **+ Add event**. **🔄 Sync your calendars** brings in several Google calendars and any Apple iCloud / .ics calendars. Also has the **🤖 AI dinner concierge** and your upcoming reservations. |
-| **Places** | `/places` | Your saved restaurants and spots around the world: name, **region → country → city**, category, your 1–5 ★ rating, notes, an optional Google Maps link, and how the place takes bookings (Reserve with Google, TheFork, SevenRooms, or phone / email only). Filter with three linked rows (Region, then Country, then City), plus type and rating; search for new places; one-click "🤖 Reserve…" on restaurants. |
-| **Weekly Ideas** | `/recommendations` | Meal ideas as **recipe cards** (⏱ time, Easy / Medium) that open a full recipe: prep & cook time, ingredients with quantities, step-by-step instructions, **Add Meal to Planner** and **Add Ingredients to Grocery List**. **✨ Get More Recommendations** asks your chosen AI for new recipes (or rotates the built-in recipe book); favourites are kept. **🧊 What's in my fridge**: tap ingredient chips or type your own (saved in the database), see **Cook with what I have** ("✓ 4/5 ingredients on hand · missing butter"), and **Suggest Recipes from My Fridge** for AI-tailored recipes. Plus reading and place ideas. |
+| **Planner** | `/planner` | A month calendar plus a 30-day agenda across 15 categories (Working Hours, Birthdays, Bills, Medical, 🍽️ Restaurants, 🍳 Home Cooking, ✈️ Trips, 🥾 Outdoor & Nature, 📚 Readings…). Tapping a category pill jumps to its next upcoming event (or offers **+ Add [category]**). You can add, **edit**, tick off and delete items. Tapping a day shows its agenda right under the calendar, with **+ Add event**. **🔄 Sync your calendars** brings in several Google calendars and any Apple iCloud / .ics calendars. Also has the **🤖 AI restaurant concierge** (lunch or dinner) and your **Restaurant reservations** with ⏳ Pending / ✅ Booked status. |
+| **Places** | `/places` | **❤️ Favourite Places** (been there, rated 1–5 ★) and **✨ Wishlist** (where to go next), with one click to move a place between them. An **interactive map** (Leaflet, no key) shows your countries and cities: tap a country to zoom in and filter to it. Compact dropdowns for Region → Country → City, Category and Rating (folded into one **Filters** button on phones). Add places with **Find a place** (Google Places search), saving to Favourites or Wishlist; one-click "🤖 Reserve…" on restaurants. |
+| **Ideas** | `/recommendations` | Meal ideas as **recipe cards** with full recipes, **Add Meal to Planner** and **Add Ingredients to Grocery List**. **✨ Get More Recommendations** asks your chosen AI for new recipes (or rotates the built-in recipe book). **🧊 What's in my fridge** + **Suggest Recipes from My Fridge**: 3–4 everyday recipes using *some* of what you picked (even one ingredient) plus olive oil, salt and pepper; it never comes back empty, even if the AI fails. Books have **📚 Add to Readings** (start and finish dates); places, trips and outdoor ideas have **✨ Save to Wishlist** and **📅 Add to Planner** (start + optional end date, category). |
 | **Settings** | `/settings` | Choose the AI provider (Demo AI, Claude, OpenAI or Gemini), alert preferences, an email-digest preview, and calendar download / subscription. |
 | **🔔 Alerts** | top bar, every page | Upcoming bills, appointments, reservations, birthdays, concerts and trips (and overdue bills), with a red badge when something is due today. |
 
@@ -32,9 +32,9 @@ It was built as an exercise in working with an AI assistant to build, test and u
 
 ### 🧭 Layout
 
-A **left sidebar** (240 px) holds the app name, the pages with full labels (Today, Habits, Planner, Places, Weekly Ideas) and, pinned at the bottom, **Settings** and your account (email + Sign out). A **slim top bar** shows where you are on the left and the 🔔 alerts and points on the right. On phones the sidebar becomes a drawer behind the ☰ button.
+A **left sidebar** (240 px) holds the app name, the pages with full labels (Today, Habits, Planner, Places, Ideas) and, pinned at the bottom, **Settings** and your account (email + Sign out). A **slim top bar** shows where you are on the left and the 🔔 alerts and points on the right. On phones the sidebar becomes a drawer behind the ☰ button.
 
-### 🍳 Weekly Ideas: recipes and "What's in my fridge"
+### 🍳 Ideas: recipes and "What's in my fridge"
 
 - **Recipes.** All 18 built-in meals come with prep and cook times, difficulty, servings, ingredients with quantities and steps (`src/lib/recipes.ts`). Recipes an AI writes are checked the same way (`validateRecipe`) and saved with the idea.
 - **Fridge.** Your fridge list lives in the `fridge_items` table, so it's still there after a reload. Matching understands plurals and common names (tomatoes = tomato, courgette = zucchini, "Peppers" = bell peppers). Salt, pepper, oil and water are assumed and never counted.
@@ -55,7 +55,9 @@ In the **Add / Edit a place** form, typing a well-known city (Kyoto) or country 
 
 **Upgrading an older database is automatic and safe.** When the app opens a `data/dev.db` made by an earlier version, it only *adds* the new columns (it never deletes or rewrites anything) and fills in the country and region from the city (Barcelona → Spain / Europe, Lisbon → Portugal / Europe). A place in a city it doesn't recognise keeps working: it just shows "without a country yet" until you edit it.
 
-### 🤖 The AI dinner concierge: availability first (human-in-the-loop)
+### 🤖 The AI restaurant concierge: availability first (human-in-the-loop)
+
+Works for lunch or dinner: "lunch for 4 in Lisbon on Sunday at 2" reads as 14:00 and saves a "Lunch at …" plan; with no time, lunch defaults to 14:00 and dinner to 21:00. Lunch and dinner plans both live in the 🍽️ **Restaurants** category.
 
 On the Planner page, pick an AI in the concierge card, type something like *"2 people in Barcelona this Friday at 21:00"*, or name a place: *"Book Circolo Popolare for 2 on Saturday at 21:00"*.
 
@@ -64,7 +66,7 @@ On the Planner page, pick an AI in the concierge card, type something like *"2 p
    Each card also shows the **price range** (`$`–`$$$$`) and **reviews**: the real Google rating and number of reviews when Google Places is on, an AI's estimate clearly marked "≈ … (Gemini estimate)", or a "Reviews on Google Maps ↗" link. No ratings are made up for real restaurants.
 3. **Quick save:** every card has **+ Add to Planner**, which saves "Dinner at …" in one click, marked "📝 not booked yet". Handy in a demo, and you can book later.
 4. **Or book it now yourself.** Click a time, then **"1 · Book 21:00 on TheFork ↗"**. This opens the restaurant's booking page (or a search for it, if you haven't saved its link) in a new tab, where you finish the booking.
-5. **You confirm.** Only when you press **"2 · Mark as Booked → Add to Planner"** is a "Dinner at …" item added to your planner, marked "✅ Booked via TheFork". It then shows under *Upcoming reservations*.
+5. **You confirm.** Only when you press **"2 · Mark as Booked → Add to Planner"** is a "Dinner at …" item added to your planner, marked "✅ Booked via TheFork". It then shows under *Restaurant reservations*.
 
 **Email / phone only as a fallback.** Only restaurants with **no online booking** (or ones the app doesn't know) show a collapsible **"No online booking — Request via Email / Phone"** box. It has a polite, pre-filled email you can edit, **Copy Email**, **Open in Email App** (a `mailto:` link, so *you* press send) and the phone number. "I've sent the request → Add to Planner" saves it as "⏳ waiting for the restaurant to confirm".
 
@@ -77,7 +79,7 @@ On the Planner page, pick an AI in the concierge card, type something like *"2 p
 | **Demo AI (no key needed)** — the default | Nothing | Nothing. Plain rules running locally. |
 | **Claude** (Anthropic) | `ANTHROPIC_API_KEY` | Your request + your saved restaurants (name, city, country, rating, notes). Uses the official `@anthropic-ai/sdk`, model `claude-opus-5-5` (change with `ANTHROPIC_MODEL`). |
 | **OpenAI** | `OPENAI_API_KEY` | Same as above. Model `gpt-5-mini` by default (`OPENAI_MODEL`); if that model isn't available to your key (HTTP 404), it automatically retries with `gpt-4o-mini`. |
-| **Gemini** (Google) | `GEMINI_API_KEY` | Same as above. Official `generateContent` REST endpoint with structured JSON output, model `gemini-3.5-flash` by default (`GEMINI_MODEL`). If a model is retired (404) or overloaded (503), it automatically tries `gemini-3.8-flash`, then `gemini-flash-latest`. Note: `gemini-2.5-flash` now returns 404 for new API keys. |
+| **Gemini** (Google) | `GEMINI_API_KEY` | Same as above. Official `generateContent` REST endpoint with structured JSON output, model `gemini-3.5-flash` by default (`GEMINI_MODEL`). If a model is retired (404), overloaded (503) or doesn't answer within 40 s, it automatically tries `gemini-3.8-flash`, then `gemini-flash-latest`. Both classic `AIza…` keys and the newer `AQ.…` auth keys work (sent in the `x-goog-api-key` header; a brand-new auth key can take a few minutes to start working). Note: `gemini-2.5-flash` now returns 404 for new API keys. |
 
 Your planner is never sent to an AI provider. The OpenAI and Gemini default model names are just starting points: check each provider's current model list and change them in `.env.local` if needed.
 
@@ -158,6 +160,7 @@ The data lives in one file: `data/dev.db` (a **SQLite** database, which is a who
 | Command | What it does |
 | --- | --- |
 | `npm run db:seed` | **Resets** the database: deletes everything and fills it with fresh sample data. Dates are relative to today, so the demo always looks current. |
+| `npm run places:seed -- --email you@example.com` | Adds ~150 curated real places (14 countries, every category incl. ⛷️ Ski resort) to that person's Saved Places in **Supabase**. Skips places already saved, so it's safe to run again. Add `--dry-run` to preview. |
 | `npm run db:ensure` | Creates the database only if it doesn't exist yet. This runs automatically before `npm run dev`. |
 
 Sample data: 8 habits with two weeks of history, about 40 planner items across the planner categories, 17 saved places in three regions (**Europe**: Barcelona, Spain and Lisbon, Portugal · **Asia**: Tokyo, Japan · **North America**: New York, United States), 34 weekly ideas (18 meals with full recipes), a few items already in the fridge, and 12 quotes. The restaurants come with a mix of booking methods, so the concierge shows both online time slots and the email / phone fallback. The restaurant names, phone numbers (an unused `000` range) and emails (the reserved `.example` domain) are invented for the demo; the landmarks are real public places.
@@ -168,7 +171,7 @@ Sample data: 8 habits with two weeks of history, about 40 planner items across t
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | Runs the **144 automated tests** (see below). |
+| `npm test` | Runs the **166 automated tests** (see below). |
 | `npm run typecheck` | Uses TypeScript to catch mistakes such as passing text where a number is expected. |
 | `npm run lint` | Checks the code for common mistakes and style issues. |
 | `npm run build` | Builds the production version, the same way the cloud will in Phase 2. |
@@ -178,7 +181,9 @@ Sample data: 8 habits with two weeks of history, about 40 planner items across t
 - `tests/auth.test.ts`: signed-out visitors are sent to `/login`, blocked emails to `/blocked`, and allowed emails get in. Also that the email list ignores spaces and capital letters, that real mode with an empty list lets **nobody** in, and that the app never redirects you to another website. The new pages and the `.ics` download need a sign-in; only the token-checked calendar feed is reachable without one.
 - `tests/calendar-sync.test.ts`: Apple / .ics calendars. Time zones, all-day and multi-day events, repeats with skipped or moved dates, the clocks changing, and cancelled events. Unsafe calendar links (and redirects to private addresses) are refused. Syncing adds, updates and removes events, keeps your ticks, and never duplicates an event from two calendars. Exports leave synced events out. Google Calendar is tested with fake Google replies: the calendar list, event conversion, token refresh, and switching several calendars on and off.
 - `tests/supabase.test.ts`: runs `supabase/schema.sql` in a real Postgres (PGlite) and checks Row Level Security (one person can't see, change or create another person's rows; signed-out visitors get nothing), plus the Supabase row conversions, the Google sign-in allow-list rule, and the Google Places city / country / region parsing with its fallback.
-- `tests/meals.test.ts`: Weekly Ideas. The fridge list is saved per user (duplicates in any capitalisation are ignored) and survives a restart; older databases get the new table and column. Every built-in recipe is complete. Ingredient matching handles plurals and aliases and lists what's missing. "Cook with what I have" only shows recipes with at most 2 missing. "Get More Recommendations" keeps favourites, saves AI recipes in full and falls back politely. Fridge suggestions send your ingredients to the AI. Meals and grocery lists go into the planner correctly.
+- `tests/meals.test.ts`: Ideas (meals). The fridge list is saved per user (duplicates in any capitalisation are ignored) and survives a restart; older databases get the new table and column. Every built-in recipe is complete. Ingredient matching handles plurals and aliases and lists what's missing. "Cook with what I have" only shows recipes with at most 2 missing. "Get More Recommendations" keeps favourites, saves AI recipes in full and falls back politely. Fridge suggestions send your ingredients to the AI. Meals and grocery lists go into the planner correctly.
+- `tests/redesign.test.ts`: Suggest Recipes from My Fridge works from one ingredient and never returns 0 recipes (AI off, failing or sending too few); the AI is told it doesn't need every ingredient. ❤️ Favourite Places vs ✨ Wishlist in SQLite and Supabase (including a live database without the new column). Map coordinates for every known country and seeded city. 📚 Readings and 🥾 Outdoor & Nature. Ideas → Wishlist / Planner (dates, multi-day plans, reading plans). Today's Coming up across all categories.
+- `tests/gemini.test.ts`: Gemini accepts classic and newer `AQ.` keys (with the right header for each), logs Google's raw error, and falls back to a working model.
 - `tests/features.test.ts`: the earlier upgrades, plus the concierge's one-click **+ Add to Planner** (saved as "not booked yet") and the **price range and reviews** (real Google numbers, labelled AI estimates, never made-up ratings).
   - **Edit and delete.** Points earned before an edit keep their value. Deleting removes exactly the right points. You can't touch another user's items.
   - **Places around the world.** Validation (the region follows the country), booking details, Google-Maps-only links, and filtering by region, country, city, type and rating.

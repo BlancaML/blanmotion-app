@@ -14,7 +14,15 @@ export type CurrentUser = {
   id: string; // demo mode: the email · Supabase: the user's id (a uuid)
   email: string;
   name: string;
+  /** Your Google profile picture (Supabase mode), or null to show your initial instead. */
+  avatarUrl: string | null;
 };
+
+/** Google sends the picture as `avatar_url` (and `picture`); only https links are used. */
+export function avatarFromMetadata(meta: Record<string, unknown> | undefined): string | null {
+  const url = [meta?.avatar_url, meta?.picture].find((v): v is string => typeof v === "string" && v.startsWith("https://"));
+  return url ?? null;
+}
 
 function nameFromEmail(email: string) {
   const local = email.split("@")[0] ?? email;
@@ -29,11 +37,11 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
     const u = data.user;
     if (!u?.email) return null;
     const fullName = typeof u.user_metadata?.full_name === "string" ? u.user_metadata.full_name.split(" ")[0] : null;
-    return { id: u.id, email: u.email.toLowerCase(), name: fullName || nameFromEmail(u.email) };
+    return { id: u.id, email: u.email.toLowerCase(), name: fullName || nameFromEmail(u.email), avatarUrl: avatarFromMetadata(u.user_metadata) };
   }
   const email = (await cookies()).get(SESSION_COOKIE)?.value?.toLowerCase();
   if (!email) return null;
-  return { id: email, email, name: nameFromEmail(email) };
+  return { id: email, email, name: nameFromEmail(email), avatarUrl: null };
 }
 
 /**

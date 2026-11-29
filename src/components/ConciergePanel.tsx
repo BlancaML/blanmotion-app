@@ -1,6 +1,6 @@
 "use client";
 
-// The AI dinner concierge panel (availability first).
+// The AI restaurant concierge panel (lunch or dinner, availability first).
 // 1) Pick an AI (or Demo AI) and say what you'd like.
 // 2) See 2–3 restaurants with their free times. Pick a time.
 // 3) Book it yourself on the restaurant's platform, then press "Mark as Booked → Add to Planner".
@@ -31,6 +31,7 @@ const EXAMPLES = [
   "Japanese restaurant for 5 people tomorrow in Barcelona",
   "Book Circolo Popolare for 2 on Saturday at 21:00",
   "Dinner in Tokyo for 2 next Friday at 20:00",
+  "Lunch for 4 in Lisbon on Sunday at 2",
 ];
 
 /** Only "is there a key?" reaches the browser: never the key, its location or the model name. */
@@ -253,7 +254,7 @@ function OptionCard({ option, date, partySize }: { option: ReservationOption; da
               </span>
             ) : null}
           </p>
-          {/* One click: save the dinner to the planner now, marked "not booked yet". */}
+          {/* One click: save the meal to the planner now, marked "not booked yet". */}
           <form action={confirm} className="shrink-0">
             <ReservationFields option={option} date={date} partySize={partySize} />
             <input type="hidden" name="time" value={option.preferredSlot ?? option.requestTime} />

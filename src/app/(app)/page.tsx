@@ -7,9 +7,12 @@ import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, CategoryBadge, EmptyState, PageHeader, ProgressBar, StatTile } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
 import { formatLong, formatShort, relativeDayLabel } from "@/lib/dates";
-import { MOODS, getPointsSummary, getUpcomingReminders, isMood, pickQuote } from "@/lib/services/dashboard";
+import { MOODS, getComingUp, getPointsSummary, isMood, pickQuote } from "@/lib/services/dashboard";
 import { getHabitViews } from "@/lib/services/habits";
 import { PERFECT_DAY_BONUS } from "@/lib/points";
+
+/** How many "Coming up" lines to show before "+N more". */
+const COMING_UP_LIMIT = 8;
 
 function greeting() {
   const hour = new Date().getHours();
@@ -26,7 +29,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const [habits, schedule, reminders, points, quotes] = await Promise.all([
     getHabitViews(store, user.id, today),
     store.listPlannerItems(user.id, { from: today, to: today }),
-    getUpcomingReminders(store, user.id, today, 14),
+    getComingUp(store, user.id, today, 14),
     getPointsSummary(store, user.id, today),
     store.listQuotes(),
   ]);
@@ -51,7 +54,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         <StatTile label="Points today" value={`+${points.today}`} hint={`${points.thisWeek} this week`} />
         <StatTile
           label="Best streak"
-          value={bestStreak && bestStreak.streak > 0 ? `🔥 ${bestStreak.streak}` : "—"}
+          value={bestStreak && bestStreak.streak > 0 ? `⚡ ${bestStreak.streak}` : "—"}
           hint={bestStreak && bestStreak.streak > 0 ? `${bestStreak.icon} ${bestStreak.name}` : "Start one today"}
         />
         <StatTile
@@ -111,7 +114,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                         </p>
                         <p className="truncate text-xs text-stone-500">
                           {h.target ?? "Daily"} · +{h.points} pts
-                          {h.streak > 0 && <> · 🔥 {h.streak}</>}
+                          {h.streak > 0 && <> · ⚡ {h.streak}</>}
                         </p>
                       </div>
                     </li>
@@ -179,12 +182,20 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
             </div>
           </Card>
 
-          <Card title="Coming up" icon="🔔">
+          <Card
+            title="Coming up"
+            icon="🔔"
+            action={
+              <Link href="/planner" className="text-xs font-medium text-emerald-700 hover:underline">
+                Planner →
+              </Link>
+            }
+          >
             {reminders.length === 0 ? (
-              <EmptyState>No birthdays or bills in the next two weeks.</EmptyState>
+              <EmptyState>Nothing on your calendar for the next two weeks.</EmptyState>
             ) : (
               <ul className="space-y-2.5">
-                {reminders.map((r) => (
+                {reminders.slice(0, COMING_UP_LIMIT).map((r) => (
                   <li key={r.id} className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-stone-800">{r.title}</p>
@@ -194,10 +205,20 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="text-xs font-semibold text-stone-700">{relativeDayLabel(r.date, today)}</p>
-                      <p className="text-[11px] text-stone-400">{formatShort(r.date)}</p>
+                      <p className="text-[11px] text-stone-400">
+                        {formatShort(r.date)}
+                        {r.untilDate ? ` → ${formatShort(r.untilDate)}` : r.startTime ? ` · ${r.startTime}` : ""}
+                      </p>
                     </div>
                   </li>
                 ))}
+                {reminders.length > COMING_UP_LIMIT && (
+                  <li className="text-xs text-stone-500">
+                    <Link href="/planner" className="hover:underline">
+                      +{reminders.length - COMING_UP_LIMIT} more in the next two weeks
+                    </Link>
+                  </li>
+                )}
               </ul>
             )}
           </Card>

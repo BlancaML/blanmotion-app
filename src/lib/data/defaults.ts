@@ -18,6 +18,7 @@ export const DEFAULT_HABITS: NewHabit[] = [
 const meals: Omit<NewRecommendation, "kind">[] = RECIPES.map((r) => ({ title: r.title, description: r.description, tag: r.tag }));
 
 const books: Omit<NewRecommendation, "kind">[] = [
+  // "Title — Author": 📚 Add to Readings puts both in the Planner.
   { title: "Atomic Habits — James Clear", description: "Practical ideas for building small habits that add up.", tag: "Self-growth" },
   { title: "The Midnight Library — Matt Haig", description: "A gentle novel about regrets and the lives we could have lived.", tag: "Fiction" },
   { title: "Project Hail Mary — Andy Weir", description: "A funny, clever space adventure with a lot of heart.", tag: "Sci-fi" },
@@ -37,12 +38,23 @@ const places: Omit<NewRecommendation, "kind">[] = [
   { title: "Edinburgh, Scotland", description: "Old Town wynds, Arthur's Seat and cosy bookshops.", tag: "Trip" },
   { title: "Coastal day trip", description: "Train to the nearest beach town, fish lunch, walk on the shore.", tag: "Day trip" },
   { title: "Kyoto, Japan", description: "Temples, bamboo groves and tiny tea houses. A bucket-list trip.", tag: "Dream trip" },
+  // Outdoor & nature (they go to the Planner as 🥾 Outdoor & Nature) and cultural visits.
+  { title: "Caminito del Rey — Málaga, Spain", description: "A spectacular boardwalk hike clinging to the walls of a gorge. Book tickets ahead.", tag: "Hike" },
+  { title: "Route of the Cares — Picos de Europa, Spain", description: "A classic gorge trail carved into the mountains, with river views all the way.", tag: "Trail" },
+  { title: "Montserrat ridge walk — Montserrat, Spain", description: "Jagged peaks, a mountain monastery and big views an hour from Barcelona.", tag: "Hike" },
+  { title: "Cinque Terre coastal path — Cinque Terre, Italy", description: "Walk between five colourful cliffside villages above the sea.", tag: "Trail" },
+  { title: "Plitvice Lakes boardwalks — Plitvice Lakes, Croatia", description: "Turquoise lakes and waterfalls linked by wooden walkways.", tag: "Nature" },
+  { title: "Arthur's Seat — Edinburgh, Scotland", description: "An easy climb to an extinct volcano with views over the whole city.", tag: "Hike" },
+  { title: "Alhambra — Granada, Spain", description: "Moorish palaces, courtyards and gardens. Book the Nasrid Palaces slot early.", tag: "Cultural" },
+  { title: "Prado Museum — Madrid, Spain", description: "Velázquez, Goya and El Bosco. Free entry in the last two hours of the day.", tag: "Museum" },
+  { title: "Sintra palaces & forest — Sintra, Portugal", description: "Fairytale palaces hidden in misty hills, a day trip from Lisbon.", tag: "Cultural" },
 ];
 
 const withKind = (kind: NewRecommendation["kind"], list: Omit<NewRecommendation, "kind">[]) =>
   // The first 3 of each kind start as "this week's picks".
   list.map((r, i) => ({ ...r, kind, shown: i < 3 }));
 
+/** Every starter idea (the first 3 of each kind are this week's picks). */
 export const DEFAULT_RECOMMENDATIONS: NewRecommendation[] = [
   ...withKind("meal", meals),
   ...withKind("book", books),

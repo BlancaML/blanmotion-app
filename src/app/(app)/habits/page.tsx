@@ -3,7 +3,7 @@
 // on big screens everything shows side by side.
 
 import { AddHabitForm } from "@/components/AddHabitForm";
-import { HabitRow } from "@/components/HabitRow";
+import { HabitDayLegend, HabitRow } from "@/components/HabitRow";
 import { MobileSection, MobileSections } from "@/components/MobileSections";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
@@ -51,7 +51,7 @@ export default async function HabitsPage() {
           </MobileSection>
 
           <MobileSection id="all" className="lg:col-span-2">
-            <Card title="Your habits" icon="✅">
+            <Card title="Your habits" icon="✅" action={<HabitDayLegend />}>
               {habits.length === 0 ? (
                 <EmptyState>No habits yet. Add one with “+ New Habit”.</EmptyState>
               ) : (

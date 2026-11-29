@@ -130,7 +130,7 @@ Each idea remembers whether it's currently shown and when it was last shown. "Ne
 > The number of scheduled days in a row you've done a habit. Days the habit isn't scheduled are skipped, and today doesn't break your streak until the day is over.
 
 **"How do you know it works?"**
-> There are 144 automated tests (`npm test`).
+> There are 166 automated tests (`npm test`).
 > - **Habits and sign-in:** habit points, no double-counting, the bonus, streaks, form validation, user privacy, and the sign-in rules (including running the real gatekeeper code).
 > - **Editing and deleting**, the **Region → Country → City filters**, and the **safe database upgrade** (an old database file keeps all its places).
 > - **The concierge:** how it reads dates, times and restaurant names; free time slots and the planner clash check; that the email fallback appears **only** without online booking; switching between Demo AI, Claude, OpenAI and Gemini; and what happens if the AI gives a bad answer.
