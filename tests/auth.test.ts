@@ -74,21 +74,21 @@ describe("proxy (the real gatekeeper Next.js runs)", () => {
   };
   const location = (res: Response) => res.headers.get("location");
 
-  it("redirects a signed-out visitor from a protected page to /login", () => {
-    const res = proxy(request("/habits"));
+  it("redirects a signed-out visitor from a protected page to /login", async () => {
+    const res = await proxy(request("/habits"));
     expect(res.status).toBe(307);
     expect(location(res)).toBe("http://localhost:3000/login?next=%2Fhabits");
   });
 
-  it("redirects a blocked email to /blocked", () => {
+  it("redirects a blocked email to /blocked", async () => {
     vi.stubEnv("ALLOWED_EMAILS", "demo@example.com");
-    const res = proxy(request("/planner", "blocked@example.com"));
+    const res = await proxy(request("/planner", "blocked@example.com"));
     expect(location(res)).toBe("http://localhost:3000/blocked");
   });
 
-  it("lets an allowed email through", () => {
+  it("lets an allowed email through", async () => {
     vi.stubEnv("ALLOWED_EMAILS", "demo@example.com");
-    const res = proxy(request("/planner", "demo@example.com"));
+    const res = await proxy(request("/planner", "demo@example.com"));
     expect(location(res)).toBeNull();
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });

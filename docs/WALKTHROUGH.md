@@ -130,7 +130,7 @@ Each idea remembers whether it's currently shown and when it was last shown. "Ne
 > The number of scheduled days in a row you've done a habit. Days the habit isn't scheduled are skipped, and today doesn't break your streak until the day is over.
 
 **"How do you know it works?"**
-> There are 113 automated tests (`npm test`).
+> There are 144 automated tests (`npm test`).
 > - **Habits and sign-in:** habit points, no double-counting, the bonus, streaks, form validation, user privacy, and the sign-in rules (including running the real gatekeeper code).
 > - **Editing and deleting**, the **Region → Country → City filters**, and the **safe database upgrade** (an old database file keeps all its places).
 > - **The concierge:** how it reads dates, times and restaurant names; free time slots and the planner clash check; that the email fallback appears **only** without online booking; switching between Demo AI, Claude, OpenAI and Gemini; and what happens if the AI gives a bad answer.
@@ -167,6 +167,12 @@ Each idea remembers whether it's currently shown and when it was last shown. "Ne
 
 **"Where do the price and review numbers come from?"**
 > Price ranges come from my saved places or a curated guide. Review ratings are only shown when they're real (from Google Places, in Phase 2) or clearly labelled as an AI's estimate. Otherwise the card links to the reviews on Google Maps. The app never invents a rating.
+
+**"How do multiple calendars sync without duplicates?"**
+> Each Google calendar or Apple link is one row in `connected_calendars`. A sync downloads its events for the next six months and stores them in the planner, marked with an ID made from the event's own calendar ID ("UID") plus its start time. That ID is unique per person, so the same event from Google and from Apple (or a second sync) is only stored once. Events that disappear from the calendar are removed, and my ✓ ticks are kept.
+
+**"How does Google sign-in work, and who can get in?"**
+> Supabase handles "Continue with Google". When Google sends me back, the app checks my email against `ALLOWED_EMAILS`. Anyone else is signed out straight away and sees "Access restricted". The database itself also has Row Level Security, so even a bug in the app couldn't show one person another person's rows, and an automated test proves it.
 
 **"Why Next.js?"**
 > It lets one project hold both the pages and the server code, it's widely used, and it deploys well to cloud hosts like Cloudflare.

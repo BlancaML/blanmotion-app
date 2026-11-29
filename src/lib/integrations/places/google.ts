@@ -15,6 +15,7 @@ const FIELD_MASK = [
   "places.primaryType",
   "places.userRatingCount",
   "places.priceLevel",
+  "places.addressComponents",
 ].join(",");
 
 const PRICE_LEVELS: Record<string, PriceRange> = {
@@ -33,7 +34,28 @@ type GooglePlace = {
   primaryType?: string;
   userRatingCount?: number;
   priceLevel?: string;
+  addressComponents?: { longText?: string; shortText?: string; types?: string[] }[];
 };
+
+/**
+ * City + country from Google's structured address (much more reliable than splitting the text):
+ * the city is the "locality" (or "postal_town" in the UK, or the district), the country is "country".
+ * Falls back to reading the address text.
+ */
+export function locationFromGoogle(p: Pick<GooglePlace, "addressComponents" | "formattedAddress">) {
+  const parts = p.addressComponents ?? [];
+  const find = (...types: string[]) => {
+    for (const t of types) {
+      const hit = parts.find((c) => c.types?.includes(t) && c.longText);
+      if (hit) return hit.longText!;
+    }
+    return null;
+  };
+  const countryText = find("country");
+  const country = countryText ? canonicalCountry(countryText) : countryFromAddress(p.formattedAddress);
+  const city = find("locality", "postal_town", "administrative_area_level_3", "sublocality", "administrative_area_level_2") ?? cityFromAddress(p.formattedAddress);
+  return { city, country, region: regionForCountry(country) };
+}
 
 export function categoryFromGoogleType(type: string | undefined): PlaceCategory {
   if (!type) return "other";
@@ -81,12 +103,13 @@ export class GooglePlacesProvider implements PlacesProvider {
     }
     const data = (await res.json()) as { places?: GooglePlace[] };
     return (data.places ?? []).slice(0, 8).map((p) => {
-      const country = countryFromAddress(p.formattedAddress);
+      const location = locationFromGoogle(p);
       return {
         name: p.displayName?.text ?? "Unnamed place",
-        region: regionForCountry(country),
-        country,
-        city: opts.city ?? cityFromAddress(p.formattedAddress),
+        region: location.region,
+        country: location.country,
+        // Google's structured city wins; otherwise the city you searched in; otherwise a guess from the address.
+        city: p.addressComponents?.length && location.city !== "Unknown" ? location.city : (opts.city ?? location.city),
         category: categoryFromGoogleType(p.primaryType),
         // "japanese_restaurant" → "japanese restaurant", so cuisine matching works with Google results too.
         description: p.primaryType ? p.primaryType.replace(/_/g, " ") : null,

@@ -3,7 +3,9 @@
 
 import Link from "next/link";
 import { AddPlannerItemForm } from "@/components/AddPlannerItemForm";
+import { CalendarSyncButton } from "@/components/CalendarSyncDialog";
 import { ConciergePanel } from "@/components/ConciergePanel";
+import { getAuthMode } from "@/lib/auth/config";
 import { LLM_PROVIDERS, hasServerKey } from "@/lib/integrations/llm";
 import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
@@ -67,28 +69,26 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
   ]);
 
   const itemsByDay = new Map(groupByDate(monthItems));
-  const [settings, reservations] = await Promise.all([
+  const [settings, reservations, calendars] = await Promise.all([
     store.getSettings(user.id),
     store.listPlannerItems(user.id, { from: today, to: addDays(today, 60), category: "dinner", done: false }),
+    store.listCalendars(user.id),
   ]);
   const ask = one(params.ask)?.slice(0, 500);
 
   return (
     <>
       <PageHeader title="Life planner" subtitle="Appointments, birthdays, bills, plans and trips — all in one calendar.">
-        <div className="flex flex-wrap gap-2 text-sm">
-          {/* A plain <a> (not <Link>) so the browser downloads the file. */}
-          <a href="/api/calendar/export" className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50">
-            ⬇️ Export .ics
-          </a>
-          <Link href="/settings#calendar" className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 font-medium text-stone-700 hover:bg-stone-50">
-            🔗 Sync with Apple / Google Calendar
-          </Link>
-        </div>
+        <CalendarSyncButton
+          googleSignIn={getAuthMode() === "supabase"}
+          calendars={calendars.map(({ id, kind, externalId, label, color, enabled, lastSyncedAt, lastError }) => ({
+            id, kind, externalId, label, color, enabled, lastSyncedAt, lastError,
+          }))}
+        />
       </PageHeader>
 
-      {/* Category filters */}
-      <div className="mb-6 flex flex-wrap gap-1.5">
+      {/* Category filters: one swipeable row on phones, wrapped on bigger screens */}
+      <div className="-mx-4 mb-6 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 [&>*]:shrink-0">
         <Link
           href={href({ cat: undefined })}
           className={`rounded-full border px-3 py-1 text-xs font-medium ${
@@ -146,7 +146,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
                     key={day}
                     href={href({ date: day })}
                     scroll={false}
-                    className={`flex min-h-[4.5rem] flex-col rounded-lg border p-1.5 text-left transition sm:min-h-[5.5rem] ${
+                    className={`flex min-h-[3.25rem] flex-col rounded-lg border p-1 text-left transition sm:min-h-[5.5rem] sm:p-1.5 ${
                       isSelected
                         ? "border-emerald-500 bg-emerald-50 ring-1 ring-emerald-500"
                         : "border-stone-100 hover:border-stone-300 hover:bg-stone-50"
@@ -177,6 +177,38 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
               })}
             </div>
           </Card>
+
+          {/* The selected day, right under the calendar (so on phones it appears where you tapped). */}
+          <section id="day" aria-live="polite" className="scroll-mt-24 rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-stone-800">
+                <span aria-hidden>📌</span>
+                {formatLong(selected)}
+                <span className="font-normal text-stone-400">{relativeDayLabel(selected, today)}</span>
+              </h2>
+              <span className="text-xs text-stone-400">
+                {dayItems.length} {dayItems.length === 1 ? "item" : "items"}
+              </span>
+            </div>
+            {dayItems.length === 0 ? (
+              <EmptyState>Nothing on this day{cat ? " in this category" : ""}.</EmptyState>
+            ) : (
+              <ul className="divide-y divide-stone-100">
+                {dayItems.map((item) => (
+                  <PlannerItemRow key={item.id} item={item} showDelete />
+                ))}
+              </ul>
+            )}
+            {/* key: a fresh form (with the right date) every time you pick another day */}
+            <details key={selected} className="group mt-3 rounded-xl border border-dashed border-stone-300 [&_summary]:cursor-pointer">
+              <summary className="list-none px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50/50 [&::-webkit-details-marker]:hidden">
+                + Add event on {formatShort(selected)}
+              </summary>
+              <div className="border-t border-stone-200 p-3">
+                <AddPlannerItemForm defaultDate={selected} defaultCategory={cat} />
+              </div>
+            </details>
+          </section>
 
           {/* Upcoming agenda */}
           <Card title="Next 30 days" icon="🧾">
@@ -230,21 +262,6 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
             )}
           </Card>
 
-          <Card title={selected === today ? "Today" : formatLong(selected)} icon="📌">
-            {dayItems.length === 0 ? (
-              <EmptyState>Nothing on this day{cat ? " in this category" : ""}.</EmptyState>
-            ) : (
-              <ul className="divide-y divide-stone-100">
-                {dayItems.map((item) => (
-                  <PlannerItemRow key={item.id} item={item} showDelete />
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card title="Add to planner" icon="➕">
-            <AddPlannerItemForm defaultDate={selected} defaultCategory={cat} />
-          </Card>
 
           {overdue.length > 0 && (
             <Card title="Earlier & not done" icon="⏰">

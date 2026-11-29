@@ -65,6 +65,7 @@ async function main() {
     DELETE FROM points_ledger; DELETE FROM habit_logs; DELETE FROM habits;
     DELETE FROM planner_items; DELETE FROM recommendations;
     DELETE FROM saved_places; DELETE FROM user_settings; DELETE FROM fridge_items;
+    DELETE FROM connected_calendars; DELETE FROM google_tokens;
     DELETE FROM sqlite_sequence WHERE name <> 'quotes';
   `);
 

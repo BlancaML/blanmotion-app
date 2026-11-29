@@ -1,6 +1,7 @@
 // Weekly Ideas ("/recommendations"): meals with full recipes, "What's in my fridge", books and places.
 
 import { FridgePanel, MoreIdeasButton } from "@/components/FridgePanel";
+import { MobileSection, MobileSections } from "@/components/MobileSections";
 import { RecipeCard } from "@/components/Recipes";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
@@ -64,7 +65,15 @@ export default async function RecommendationsPage() {
     <>
       <PageHeader title="Weekly ideas" subtitle={`This week's picks · week of ${formatShort(startOfWeek(today))}`} />
 
+      <MobileSections
+        tabs={[
+          { id: "meals", label: "Meal Ideas" },
+          { id: "fridge", label: "My Fridge" },
+          { id: "more", label: "Books & Trips" },
+        ]}
+      >
       <div className="space-y-6">
+        <MobileSection id="meals">
         <Card title="Meals for the week" icon="🍽️" action={<MoreIdeasButton provider={settings.llmProvider} />}>
           {picks.meal.length === 0 ? (
             <EmptyState>No meal ideas yet. Press “Get More Recommendations”.</EmptyState>
@@ -82,9 +91,15 @@ export default async function RecommendationsPage() {
           )}
         </Card>
 
+        </MobileSection>
+
+        <MobileSection id="fridge">
         <Card title="What's in my fridge" icon="🧊">
           <FridgePanel fridge={fridge} today={today} provider={settings.llmProvider} />
         </Card>
+        </MobileSection>
+
+        <MobileSection id="more" className="space-y-6">
 
         {kinds.map((kind) => (
           <Card
@@ -129,7 +144,9 @@ export default async function RecommendationsPage() {
             </ul>
           )}
         </Card>
+        </MobileSection>
       </div>
+      </MobileSections>
     </>
   );
 }

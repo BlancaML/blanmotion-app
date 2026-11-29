@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { HabitCheck } from "@/components/HabitCheck";
+import { MobileSection, MobileSections } from "@/components/MobileSections";
 import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, CategoryBadge, EmptyState, PageHeader, ProgressBar, StatTile } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
@@ -71,9 +72,17 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
         />
       </div>
 
+      <MobileSections
+        tabs={[
+          { id: "habits", label: "Habits" },
+          { id: "schedule", label: "Schedule" },
+          { id: "more", label: "Coming up" },
+        ]}
+      >
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left: habits and schedule */}
         <div className="space-y-6 lg:col-span-2">
+          <MobileSection id="habits">
           <Card
             title="Due today"
             icon="✅"
@@ -117,6 +126,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
             )}
           </Card>
 
+          </MobileSection>
+
+          <MobileSection id="schedule">
           <Card
             title="Today's schedule"
             icon="🗓️"
@@ -136,10 +148,11 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
               </ul>
             )}
           </Card>
+          </MobileSection>
         </div>
 
         {/* Right: quote, reminders, rewards */}
-        <div className="space-y-6">
+        <MobileSection id="more" className="space-y-6">
           <Card title="Thought for today" icon="💬">
             {quote && (
               <blockquote>
@@ -210,8 +223,9 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
               ))}
             </ul>
           </Card>
-        </div>
+        </MobileSection>
       </div>
+      </MobileSections>
     </>
   );
 }

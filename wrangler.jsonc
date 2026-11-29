@@ -1,0 +1,22 @@
+// Cloudflare Workers settings for `npm run cf:deploy` (see README → Phase 2 → Cloudflare).
+// Secrets (Supabase service key, Google client secret, AI keys…) are NOT kept here:
+// add them in the Cloudflare dashboard → your Worker → Settings → Variables and Secrets.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "main": ".open-next/worker.js",
+  "name": "daily-life-hub",
+  "compatibility_date": "2026-11-01",
+  // nodejs_compat: Node.js APIs the app uses (crypto…).
+  // global_fetch_strictly_public: the server can never fetch private network addresses
+  // (extra protection for calendar links people paste in).
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "DATA_BACKEND": "supabase",
+    "AUTH_MODE": "supabase",
+    "PLACES_PROVIDER": "google"
+  }
+}

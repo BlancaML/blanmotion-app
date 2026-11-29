@@ -40,6 +40,8 @@ export type PlannerItem = {
   notes: string | null;
   done: boolean;
   createdAt: string;
+  /** Set for events copied in from a connected Google / Apple calendar (read-mostly: the next sync refreshes them). */
+  external: { calendarId: number; uid: string; label: string; color: string } | null;
 };
 
 export type NewPlannerItem = Pick<
@@ -118,6 +120,39 @@ export type NewSavedPlace = Pick<
   | "bookingPlatform" | "bookingUrl" | "phone" | "email" | "priceRange"
 >;
 
+/** A calendar connected to the planner: one of your Google calendars, or an Apple / other .ics link. */
+export type CalendarKind = "google" | "ics";
+
+export type ConnectedCalendar = {
+  id: number;
+  userId: string;
+  kind: CalendarKind;
+  externalId: string; // Google calendar id, or the https:// address of the .ics feed
+  label: string;
+  color: string; // "#4285f4"
+  enabled: boolean;
+  lastSyncedAt: string | null;
+  lastError: string | null; // a friendly message, never a key or status code
+};
+
+export type NewConnectedCalendar = Pick<ConnectedCalendar, "kind" | "externalId" | "label" | "color" | "enabled">;
+export type CalendarPatch = Partial<Pick<ConnectedCalendar, "label" | "color" | "enabled" | "lastSyncedAt" | "lastError">>;
+
+/** One event read from an outside calendar, already in the planner's shape. */
+export type ExternalEvent = {
+  uid: string; // stable id: the event's iCalendar UID + its start (so repeats and copies are never imported twice)
+  title: string;
+  category: CategoryId;
+  date: ISODate;
+  startTime: string | null;
+  endTime: string | null;
+  location: string | null;
+  notes: string | null;
+};
+
+/** Google tokens saved at sign-in, used to read your Google calendars. */
+export type GoogleTokens = { accessToken: string | null; refreshToken: string | null; expiresAt: string | null };
+
 export type PlaceFilter = {
   region?: string;
   country?: string;
@@ -165,7 +200,7 @@ export interface DataStore {
   // Planner / calendar
   listPlannerItems(
     userId: string,
-    filter?: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean },
+    filter?: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean },
   ): Promise<PlannerItem[]>;
   getPlannerItem(userId: string, id: number): Promise<PlannerItem | null>;
   insertPlannerItem(userId: string, item: NewPlannerItem): Promise<PlannerItem>;
@@ -187,6 +222,29 @@ export interface DataStore {
   updateSettings(userId: string, patch: SettingsPatch): Promise<UserSettings>;
   /** Used by the calendar feed, which is opened by calendar apps without a sign-in cookie. */
   findUserIdByCalendarToken(token: string): Promise<string | null>;
+
+  // Connected calendars (Google + Apple / .ics)
+  listCalendars(userId: string): Promise<ConnectedCalendar[]>;
+  /** Adds a calendar, or updates it if the same one (kind + id/address) is already there. */
+  saveCalendar(userId: string, calendar: NewConnectedCalendar): Promise<ConnectedCalendar>;
+  updateCalendar(userId: string, id: number, patch: CalendarPatch): Promise<void>;
+  /** Removes the calendar and the events it brought into the planner. */
+  deleteCalendar(userId: string, id: number): Promise<void>;
+  /**
+   * Make the planner match this calendar between `from` and `to`: add new events, refresh changed ones
+   * (keeping your "done" ticks), remove deleted ones. An event already imported from another calendar
+   * (same uid) is not added twice.
+   */
+  replaceExternalEvents(
+    userId: string,
+    calendar: Pick<ConnectedCalendar, "id" | "label" | "color">,
+    events: ExternalEvent[],
+    range: { from: ISODate; to: ISODate },
+  ): Promise<{ added: number; updated: number; removed: number; skipped: number }>;
+  getGoogleTokens(userId: string): Promise<GoogleTokens | null>;
+  saveGoogleTokens(userId: string, tokens: GoogleTokens): Promise<void>;
+  /** The sign-in email for this user (Phase 1: the id IS the email). */
+  getUserEmail(userId: string): Promise<string | null>;
 
   // What's in my fridge (ingredient names, A–Z)
   listFridgeItems(userId: string): Promise<string[]>;

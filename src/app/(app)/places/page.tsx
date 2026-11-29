@@ -10,7 +10,7 @@ import { getAppContext } from "@/lib/app-context";
 import type { PlaceCategory, SavedPlace } from "@/lib/data/types";
 import { getBookingPlatform } from "@/lib/booking";
 import { REGION_STYLES, buildLocationFilters, formatLocation, isRegion, type LocationChip } from "@/lib/geo";
-import { getPlacesProvider, type PlaceSuggestion } from "@/lib/integrations/places";
+import { getPlacesProvider, searchPlaces, type PlaceSuggestion } from "@/lib/integrations/places";
 import { PlacesError } from "@/lib/integrations/places/types";
 import { PLACE_CATEGORIES, getPlaceCategory, isPlaceCategory, mapsLinkFor, stars } from "@/lib/places";
 import { deletePlaceAction, saveSuggestionAction } from "./actions";
@@ -56,9 +56,12 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
 
   let suggestions: PlaceSuggestion[] = [];
   let searchError: string | null = null;
+  let searchNotice: string | null = null;
   if (q) {
     try {
-      suggestions = await provider.search(q, { city });
+      const found = await searchPlaces(provider, q, { city });
+      suggestions = found.results;
+      searchNotice = found.notice;
     } catch (error) {
       searchError = error instanceof PlacesError ? error.message : "Search failed. Please try again.";
     }
@@ -152,10 +155,11 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
               <p className="text-xs text-stone-400">
                 Searching: {provider.label}
                 {city ? ` in ${city}` : ""}.{" "}
-                {provider.id === "demo" && "Google Places plugs in here in Phase 2."}
+                {provider.id === "demo" && "Set PLACES_PROVIDER=google and GOOGLE_PLACES_API_KEY to search all of Google Maps."}
               </p>
             </form>
             {searchError && <p className="mt-3 text-sm text-red-600">{searchError}</p>}
+            {searchNotice && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{searchNotice}</p>}
             {q && !searchError && suggestions.length === 0 && <p className="mt-3 text-sm text-stone-500">No results for “{q}”.</p>}
             {suggestions.length > 0 && (
               <ul className="mt-3 divide-y divide-stone-100">

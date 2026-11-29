@@ -1,17 +1,17 @@
 // "Who is signed in right now?" — used by pages and server actions.
 //
-// Phase 1 (demo): the email is stored in a simple browser cookie.
+// AUTH_MODE=demo (Phase 1): the email is stored in a simple browser cookie.
 //   ⚠️ That cookie is NOT secure — anyone could fake it. It's only for local testing.
-// Phase 2 (Supabase): replace the body of `getCurrentUser` with
-//   `const { data } = await supabase.auth.getUser()` — the rest of the app stays the same.
+// AUTH_MODE=supabase (Phase 2): "Sign in with Google" through Supabase. The session is checked
+//   with Supabase on every request, so it can't be faked.
 
 import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { SESSION_COOKIE, getAllowedEmails, isEmailAllowed } from "./config";
+import { SESSION_COOKIE, getAllowedEmails, getAuthMode, isEmailAllowed } from "./config";
 
 export type CurrentUser = {
-  id: string; // Phase 1: the email. Phase 2: the Supabase user id.
+  id: string; // demo mode: the email · Supabase: the user's id (a uuid)
   email: string;
   name: string;
 };
@@ -22,6 +22,15 @@ function nameFromEmail(email: string) {
 }
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {
+  if (getAuthMode() === "supabase") {
+    const { createSupabaseServerClient } = await import("../supabase/server");
+    const supabase = await createSupabaseServerClient();
+    const { data } = await supabase.auth.getUser();
+    const u = data.user;
+    if (!u?.email) return null;
+    const fullName = typeof u.user_metadata?.full_name === "string" ? u.user_metadata.full_name.split(" ")[0] : null;
+    return { id: u.id, email: u.email.toLowerCase(), name: fullName || nameFromEmail(u.email) };
+  }
   const email = (await cookies()).get(SESSION_COOKIE)?.value?.toLowerCase();
   if (!email) return null;
   return { id: email, email, name: nameFromEmail(email) };

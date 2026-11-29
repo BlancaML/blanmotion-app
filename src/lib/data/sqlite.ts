@@ -12,7 +12,13 @@ import { guessLocation, regionForCountry } from "../geo";
 import { validateRecipe, type Recipe } from "../recipes";
 import type {
   BookingPlatform,
+  CalendarKind,
+  CalendarPatch,
+  ConnectedCalendar,
   DataStore,
+  ExternalEvent,
+  GoogleTokens,
+  NewConnectedCalendar,
   PriceRange,
   Habit,
   HabitLog,
@@ -69,7 +75,33 @@ CREATE TABLE IF NOT EXISTS planner_items (
   location   TEXT,
   notes      TEXT,
   done       INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT    NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT    NOT NULL DEFAULT (datetime('now')),
+  external_calendar_id INTEGER,
+  external_uid   TEXT,
+  external_label TEXT,
+  external_color TEXT
+);
+
+CREATE TABLE IF NOT EXISTS connected_calendars (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id        TEXT    NOT NULL,
+  kind           TEXT    NOT NULL CHECK (kind IN ('google', 'ics')),
+  external_id    TEXT    NOT NULL,
+  label          TEXT    NOT NULL,
+  color          TEXT    NOT NULL,
+  enabled        INTEGER NOT NULL DEFAULT 1,
+  last_synced_at TEXT,
+  last_error     TEXT,
+  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (user_id, kind, external_id)
+);
+
+CREATE TABLE IF NOT EXISTS google_tokens (
+  user_id       TEXT PRIMARY KEY,
+  access_token  TEXT,
+  refresh_token TEXT,
+  expires_at    TEXT,
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS recommendations (
@@ -179,6 +211,27 @@ const toPlannerItem = (r: Row): PlannerItem => ({
   notes: (r.notes as string | null) ?? null,
   done: r.done === 1,
   createdAt: r.created_at as string,
+  external:
+    r.external_uid && r.external_calendar_id != null
+      ? {
+          calendarId: r.external_calendar_id as number,
+          uid: r.external_uid as string,
+          label: (r.external_label as string | null) ?? "Calendar",
+          color: (r.external_color as string | null) ?? "#78716c",
+        }
+      : null,
+});
+
+const toCalendar = (r: Row): ConnectedCalendar => ({
+  id: r.id as number,
+  userId: r.user_id as string,
+  kind: r.kind as CalendarKind,
+  externalId: r.external_id as string,
+  label: r.label as string,
+  color: r.color as string,
+  enabled: r.enabled === 1,
+  lastSyncedAt: (r.last_synced_at as string | null) ?? null,
+  lastError: (r.last_error as string | null) ?? null,
 });
 
 const toRecommendation = (r: Row): Recommendation => ({
@@ -312,6 +365,12 @@ export class SqliteStore implements DataStore {
     };
     this.db.transaction(() => {
       for (const name of ["region", "country", "booking_platform", "booking_url", "phone", "email", "price_range"]) addColumn(name);
+      const plannerColumns = (this.db.prepare("PRAGMA table_info(planner_items)").all() as { name: string }[]).map((c) => c.name);
+      for (const [name, type] of [["external_calendar_id", "INTEGER"], ["external_uid", "TEXT"], ["external_label", "TEXT"], ["external_color", "TEXT"]]) {
+        if (!plannerColumns.includes(name)) this.db.exec(`ALTER TABLE planner_items ADD COLUMN ${name} ${type}`);
+      }
+      // NULLs never clash, so your own items (no uid) are unaffected.
+      this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_planner_external ON planner_items (user_id, external_uid)");
       const recColumns = (this.db.prepare("PRAGMA table_info(recommendations)").all() as { name: string }[]).map((c) => c.name);
       if (!recColumns.includes("recipe_json")) this.db.exec("ALTER TABLE recommendations ADD COLUMN recipe_json TEXT");
       backfillPlaceLocations(this.db);
@@ -402,10 +461,11 @@ export class SqliteStore implements DataStore {
 
   async listPlannerItems(
     userId: string,
-    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean } = {},
+    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean } = {},
   ) {
     const where = ["user_id = ?"];
     const params: unknown[] = [userId];
+    if (filter.includeExternal === false) where.push("external_uid IS NULL");
     if (filter.from) {
       where.push("date >= ?");
       params.push(filter.from);
@@ -594,6 +654,143 @@ export class SqliteStore implements DataStore {
       | { user_id: string }
       | undefined;
     return row?.user_id ?? null;
+  }
+
+  // ---------- Connected calendars ----------
+
+  async listCalendars(userId: string) {
+    const rows = this.db
+      .prepare("SELECT * FROM connected_calendars WHERE user_id = ? ORDER BY kind, label COLLATE NOCASE")
+      .all(userId) as Row[];
+    return rows.map(toCalendar);
+  }
+
+  async saveCalendar(userId: string, c: NewConnectedCalendar) {
+    this.db
+      .prepare(
+        `INSERT INTO connected_calendars (user_id, kind, external_id, label, color, enabled)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, kind, external_id) DO UPDATE SET
+           label = excluded.label, color = excluded.color, enabled = excluded.enabled`,
+      )
+      .run(userId, c.kind, c.externalId, c.label, c.color, c.enabled ? 1 : 0);
+    const row = this.db
+      .prepare("SELECT * FROM connected_calendars WHERE user_id = ? AND kind = ? AND external_id = ?")
+      .get(userId, c.kind, c.externalId) as Row;
+    return toCalendar(row);
+  }
+
+  async updateCalendar(userId: string, id: number, patch: CalendarPatch) {
+    const columns: Record<keyof CalendarPatch, string> = {
+      label: "label",
+      color: "color",
+      enabled: "enabled",
+      lastSyncedAt: "last_synced_at",
+      lastError: "last_error",
+    };
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    for (const [key, column] of Object.entries(columns) as [keyof CalendarPatch, string][]) {
+      if (patch[key] === undefined) continue;
+      sets.push(`${column} = ?`);
+      params.push(typeof patch[key] === "boolean" ? (patch[key] ? 1 : 0) : patch[key]);
+    }
+    if (sets.length === 0) return;
+    this.db.prepare(`UPDATE connected_calendars SET ${sets.join(", ")} WHERE user_id = ? AND id = ?`).run(...params, userId, id);
+    if (patch.label !== undefined || patch.color !== undefined) {
+      const cal = this.db.prepare("SELECT label, color FROM connected_calendars WHERE user_id = ? AND id = ?").get(userId, id) as
+        | { label: string; color: string }
+        | undefined;
+      if (cal) {
+        this.db
+          .prepare("UPDATE planner_items SET external_label = ?, external_color = ? WHERE user_id = ? AND external_calendar_id = ?")
+          .run(cal.label, cal.color, userId, id);
+      }
+    }
+  }
+
+  async deleteCalendar(userId: string, id: number) {
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM planner_items WHERE user_id = ? AND external_calendar_id = ?").run(userId, id);
+      this.db.prepare("DELETE FROM connected_calendars WHERE user_id = ? AND id = ?").run(userId, id);
+    })();
+  }
+
+  async replaceExternalEvents(
+    userId: string,
+    calendar: Pick<ConnectedCalendar, "id" | "label" | "color">,
+    events: ExternalEvent[],
+    range: { from: ISODate; to: ISODate },
+  ) {
+    const result = { added: 0, updated: 0, removed: 0, skipped: 0 };
+    const owner = this.db.prepare("SELECT id, external_calendar_id AS cal FROM planner_items WHERE user_id = ? AND external_uid = ?");
+    const insert = this.db.prepare(
+      `INSERT INTO planner_items (user_id, title, category, date, start_time, end_time, location, notes,
+         external_calendar_id, external_uid, external_label, external_color)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    // Updates never touch "done", so your ticks survive every sync.
+    const update = this.db.prepare(
+      `UPDATE planner_items SET title = ?, date = ?, start_time = ?, end_time = ?, location = ?, notes = ?,
+         external_label = ?, external_color = ? WHERE id = ?`,
+    );
+    this.db.transaction(() => {
+      const seen = new Set<string>();
+      for (const e of events) {
+        if (seen.has(e.uid)) continue;
+        seen.add(e.uid);
+        const existing = owner.get(userId, e.uid) as { id: number; cal: number } | undefined;
+        if (!existing) {
+          insert.run(userId, e.title, e.category, e.date, e.startTime, e.endTime, e.location, e.notes, calendar.id, e.uid, calendar.label, calendar.color);
+          result.added++;
+        } else if (existing.cal === calendar.id) {
+          update.run(e.title, e.date, e.startTime, e.endTime, e.location, e.notes, calendar.label, calendar.color, existing.id);
+          result.updated++;
+        } else {
+          result.skipped++; // already imported from another calendar
+        }
+      }
+      // Remove this calendar's events in the range that no longer exist there.
+      const mine = this.db
+        .prepare("SELECT id, external_uid AS uid FROM planner_items WHERE user_id = ? AND external_calendar_id = ? AND date BETWEEN ? AND ?")
+        .all(userId, calendar.id, range.from, range.to) as { id: number; uid: string }[];
+      const remove = this.db.prepare("DELETE FROM planner_items WHERE id = ?");
+      for (const row of mine) {
+        if (!seen.has(row.uid)) {
+          remove.run(row.id);
+          result.removed++;
+        }
+      }
+    })();
+    return result;
+  }
+
+  async getGoogleTokens(userId: string): Promise<GoogleTokens | null> {
+    const row = this.db.prepare("SELECT * FROM google_tokens WHERE user_id = ?").get(userId) as Row | undefined;
+    if (!row) return null;
+    return {
+      accessToken: (row.access_token as string | null) ?? null,
+      refreshToken: (row.refresh_token as string | null) ?? null,
+      expiresAt: (row.expires_at as string | null) ?? null,
+    };
+  }
+
+  async saveGoogleTokens(userId: string, t: GoogleTokens) {
+    this.db
+      .prepare(
+        `INSERT INTO google_tokens (user_id, access_token, refresh_token, expires_at, updated_at)
+         VALUES (?, ?, ?, ?, datetime('now'))
+         ON CONFLICT (user_id) DO UPDATE SET
+           access_token = excluded.access_token,
+           refresh_token = COALESCE(excluded.refresh_token, google_tokens.refresh_token),
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(userId, t.accessToken, t.refreshToken, t.expiresAt);
+  }
+
+  async getUserEmail(userId: string) {
+    return userId.includes("@") ? userId : null;
   }
 
   // ---------- Fridge ----------

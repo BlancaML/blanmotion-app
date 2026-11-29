@@ -16,7 +16,7 @@ It was built as an exercise in working with an AI assistant to build, test and u
 | **Sign in** | `/login` | Sign in with the demo account, or try the "blocked" email to see the access-restricted screen. |
 | **Today** | `/` | See which habits are due, today's schedule, upcoming birthdays and bills, a quote for the day (you can pick a mood), your points, streaks, level and rewards. |
 | **Habits** | `/habits` | Check off habits, see the last 7 days and your streaks, add your own habits, **edit** them (name, icon, goal, points, days), archive them or **delete** them, and see your recent points. |
-| **Planner** | `/planner` | A month calendar plus a 30-day agenda across 13 categories (including 🍳 Home Cooking) (Working Hours, Birthdays, Bills, Medical, Trips…). You can filter by category, add, **edit**, tick off and delete items. Also has the **🤖 AI dinner concierge**, your upcoming reservations, and **⬇️ Export .ics**. |
+| **Planner** | `/planner` | A month calendar plus a 30-day agenda across 13 categories (including 🍳 Home Cooking) (Working Hours, Birthdays, Bills, Medical, Trips…). You can filter by category, add, **edit**, tick off and delete items. Tapping a day shows its agenda right under the calendar, with **+ Add event**. **🔄 Sync your calendars** brings in several Google calendars and any Apple iCloud / .ics calendars. Also has the **🤖 AI dinner concierge** and your upcoming reservations. |
 | **Places** | `/places` | Your saved restaurants and spots around the world: name, **region → country → city**, category, your 1–5 ★ rating, notes, an optional Google Maps link, and how the place takes bookings (Reserve with Google, TheFork, SevenRooms, or phone / email only). Filter with three linked rows (Region, then Country, then City), plus type and rating; search for new places; one-click "🤖 Reserve…" on restaurants. |
 | **Weekly Ideas** | `/recommendations` | Meal ideas as **recipe cards** (⏱ time, Easy / Medium) that open a full recipe: prep & cook time, ingredients with quantities, step-by-step instructions, **Add Meal to Planner** and **Add Ingredients to Grocery List**. **✨ Get More Recommendations** asks your chosen AI for new recipes (or rotates the built-in recipe book); favourites are kept. **🧊 What's in my fridge**: tap ingredient chips or type your own (saved in the database), see **Cook with what I have** ("✓ 4/5 ingredients on hand · missing butter"), and **Suggest Recipes from My Fridge** for AI-tailored recipes. Plus reading and place ideas. |
 | **Settings** | `/settings` | Choose the AI provider (Demo AI, Claude, OpenAI or Gemini), alert preferences, an email-digest preview, and calendar download / subscription. |
@@ -87,9 +87,19 @@ Your planner is never sent to an AI provider. The OpenAI and Gemini default mode
 
 **About availability in Phase 1:** free times (for your saved restaurants with a booking platform) come from a **demo availability provider**. It gives believable, repeatable times (the same restaurant and date always show the same slots), so you can try the whole flow without any accounts. The demo restaurants are invented, so "Book on TheFork" opens a search rather than a real booking page.
 
-### 📆 Calendar export and alerts
+### 🔄 Sync your calendars (Google + Apple)
 
-- **Download once:** Planner → **⬇️ Export .ics**, or Settings → Calendar. Double-click the file to add your events to Apple Calendar, or import it in Google Calendar (Settings → Import & export). It covers the last 3 months and the next 12.
+Planner → **🔄 Sync your calendars** opens one panel for all your calendars:
+
+- **Google calendars (after Google sign-in):** the panel lists every calendar on your Google account (Primary, Work, shared calendars, Birthdays…), each with its colour. Switch on the ones you want: their events are copied into the planner with a small coloured badge. Switching one off removes its events. This uses Google Calendar API v3 with the read-only permission `calendar.readonly` that Google sign-in asks for. In local demo mode the panel explains that Google sign-in isn't on yet.
+- **Apple iCloud & other calendars:** paste any public calendar link (`webcal://…` or `https://….ics`) with a name, e.g. *Family (iCloud)*. You can add as many as you like (up to 20 calendars in total). The link is checked first: secure links only, never addresses inside your own network.
+- **No duplicates:** each event is stored once, keyed by its calendar ID ("UID") and start time. The same event arriving from Google *and* Apple, or a second sync, never doubles up. Your ✓ ticks on synced events survive every sync.
+- **Repeating events, time zones and clock changes** are handled (weekly yoga stays at 18:30 after the clocks change). Rare rules such as "second Tuesday of the month" aren't expanded.
+- **Sync:** each calendar syncs when you add or switch it on, and **↻ Sync all now** refreshes everything (30 days back to 6 months ahead). Changes you make to a synced event in the planner are replaced at the next sync; edit it in its own calendar instead.
+
+### 📆 Sharing your planner, and alerts
+
+- **Download once:** in the sync panel ("download a one-time .ics file"), or Settings → Calendar. Synced Google / Apple events are left out, so nothing gets duplicated. Double-click the file to add your events to Apple Calendar, or import it in Google Calendar (Settings → Import & export). It covers the last 3 months and the next 12.
 - **Subscribe (stays up to date):** Settings → Calendar → **Create my feed address**. Apple Calendar on this Mac can subscribe right away (click "Add to Apple Calendar"). Google Calendar fetches feeds from Google's own servers, which can't reach `localhost`, so that part works once the app is online (Phase 2). The address contains a long secret code, so anyone with it can read your planner. Use "New address" to replace it if it leaks.
 - **Reminders inside the calendar:** bills and birthdays get an alert at 9:00 the day before; timed appointments and reservations 2 hours before.
 - **🔔 Alerts:** choose in Settings → Alerts:
@@ -158,7 +168,7 @@ Sample data: 8 habits with two weeks of history, about 40 planner items across t
 
 | Command | What it checks |
 | --- | --- |
-| `npm test` | Runs the **113 automated tests** (see below). |
+| `npm test` | Runs the **144 automated tests** (see below). |
 | `npm run typecheck` | Uses TypeScript to catch mistakes such as passing text where a number is expected. |
 | `npm run lint` | Checks the code for common mistakes and style issues. |
 | `npm run build` | Builds the production version, the same way the cloud will in Phase 2. |
@@ -166,6 +176,8 @@ Sample data: 8 habits with two weeks of history, about 40 planner items across t
 **What the tests cover**
 - `tests/habits.test.ts`: completing a habit earns points; doing it twice doesn't double the points; un-ticking removes them; the perfect-day bonus; planner points; streak rules; levels; habit form validation; and that one user can't touch another user's habits. These use a throwaway in-memory database, so your real data is never affected.
 - `tests/auth.test.ts`: signed-out visitors are sent to `/login`, blocked emails to `/blocked`, and allowed emails get in. Also that the email list ignores spaces and capital letters, that real mode with an empty list lets **nobody** in, and that the app never redirects you to another website. The new pages and the `.ics` download need a sign-in; only the token-checked calendar feed is reachable without one.
+- `tests/calendar-sync.test.ts`: Apple / .ics calendars. Time zones, all-day and multi-day events, repeats with skipped or moved dates, the clocks changing, and cancelled events. Unsafe calendar links (and redirects to private addresses) are refused. Syncing adds, updates and removes events, keeps your ticks, and never duplicates an event from two calendars. Exports leave synced events out. Google Calendar is tested with fake Google replies: the calendar list, event conversion, token refresh, and switching several calendars on and off.
+- `tests/supabase.test.ts`: runs `supabase/schema.sql` in a real Postgres (PGlite) and checks Row Level Security (one person can't see, change or create another person's rows; signed-out visitors get nothing), plus the Supabase row conversions, the Google sign-in allow-list rule, and the Google Places city / country / region parsing with its fallback.
 - `tests/meals.test.ts`: Weekly Ideas. The fridge list is saved per user (duplicates in any capitalisation are ignored) and survives a restart; older databases get the new table and column. Every built-in recipe is complete. Ingredient matching handles plurals and aliases and lists what's missing. "Cook with what I have" only shows recipes with at most 2 missing. "Get More Recommendations" keeps favourites, saves AI recipes in full and falls back politely. Fridge suggestions send your ingredients to the AI. Meals and grocery lists go into the planner correctly.
 - `tests/features.test.ts`: the earlier upgrades, plus the concierge's one-click **+ Add to Planner** (saved as "not booked yet") and the **price range and reviews** (real Google numbers, labelled AI estimates, never made-up ratings).
   - **Edit and delete.** Points earned before an edit keep their value. Deleting removes exactly the right points. You can't touch another user's items.
@@ -219,6 +231,8 @@ Blanmotion-app/
 │     ├─ booking.ts             Booking platforms, booking links, the request email
 │     ├─ places.ts  points.ts  dates.ts  categories.ts
 │     └─ app-context.ts         "Check the user and connect to the database" helper
+├─ supabase/schema.sql         The cloud database: tables + Row Level Security (Phase 2)
+├─ wrangler.jsonc  open-next.config.ts   Cloudflare settings
 ├─ scripts/seed.ts              Fills the test database
 ├─ tests/                       Automated tests
 ├─ data/dev.db                  The local database (git-ignored)
@@ -238,6 +252,10 @@ Blanmotion-app/
 | `saved_places` | A place you saved: name, region, country, city, category, your 1–5 rating, notes, Maps link, Google place id (Phase 2), and booking details (platform, booking link, phone, email) |
 | `user_settings` | One row per person: AI provider, alert preferences, the secret calendar-feed code |
 | `fridge_items` | One ingredient in your fridge list (unique per person, ignoring capitals) |
+| `connected_calendars` | A Google calendar or Apple / .ics link you sync, with its colour and last sync |
+| `google_tokens` | Google Calendar access saved at sign-in (Supabase mode only) |
+
+Synced events live in `planner_items` too, marked with the calendar they came from (`external_uid`, unique per person). In Supabase, a `profiles` table (one row per signed-in person, created automatically) holds each email.
 
 Every table except `quotes` has a `user_id` column, so each person only ever sees their own data.
 
@@ -254,9 +272,9 @@ Every table except `quotes` has a `user_id` column, so each person only ever see
 
 | Name | Default | Meaning |
 | --- | --- | --- |
-| `DATA_BACKEND` | `sqlite` | Which database to use (`supabase` in Phase 2) |
+| `DATA_BACKEND` | `sqlite` | `sqlite` = local file (offline) · `supabase` = Supabase Postgres (cloud) |
 | `SQLITE_PATH` | `./data/dev.db` | Where the local database file lives |
-| `AUTH_MODE` | `demo` | `demo` = the test buttons; `supabase` = real Google sign-in (Phase 2) |
+| `AUTH_MODE` | `demo` | `demo` = the local test buttons · `supabase` = real Google sign-in |
 | `ALLOWED_EMAILS` | `demo@example.com` | Comma-separated list of emails allowed in |
 | `DEMO_ALLOWED_EMAIL` / `DEMO_BLOCKED_EMAIL` | `demo@` / `blocked@example.com` | The two demo accounts |
 | `APP_TIMEZONE` | your computer's | The time zone used to work out "today", e.g. `Europe/Madrid`. Also added to exported calendar events. |
@@ -264,45 +282,82 @@ Every table except `quotes` has a `user_id` column, so each person only ever see
 | `ANTHROPIC_MODEL` / `OPENAI_MODEL` / `GEMINI_MODEL` | see table above | Optional: which model each provider uses |
 | `PLACES_PROVIDER` | `demo` | `google` = search with Google Places (needs the key below) |
 | `GOOGLE_PLACES_API_KEY` | empty | A Google Cloud key with "Places API (New)" enabled |
+| `NEXT_PUBLIC_SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_ANON_KEY` | empty | Your Supabase project's address and public (anon) key |
+| `SUPABASE_SERVICE_ROLE_KEY` | empty | **Secret.** Only used by the calendar feed (calendar apps can't sign in) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | The Google OAuth client (the same one entered in Supabase). Used to renew Google Calendar access after the first hour. |
 
 Files starting with `.env` are ignored by Git (except `.env.example`), so secrets are never committed.
 
 ---
 
-## Phase 2: Supabase + Google sign-in + Cloudflare (preview)
+## Phase 2: Supabase + Google sign-in + Cloudflare
 
-Phase 1 was built so that Phase 2 only **swaps two pieces**. The pages, rules and tests stay the same.
+Phase 2 is **built and switchable**. Two settings choose the mode, and you can go back to the offline version at any time:
 
-| Piece | Phase 1 (now) | Phase 2 |
+| Setting | Offline (your Mac) | Cloud |
 | --- | --- | --- |
-| **Database** | `SqliteStore` in `src/lib/data/sqlite.ts` | A new `SupabaseStore` that fulfils the same `DataStore` contract, using the same nine tables in Supabase Postgres (including the new `region`, `country`, price and booking columns on `saved_places`, `recipe_json` on `recommendations`, and `fridge_items`) |
-| **Who's signed in** | Email in a demo cookie (`src/lib/auth/session.ts`) | The Supabase session from Google sign-in |
-| **Gatekeeper** | `proxy.ts` reads the demo cookie | `proxy.ts` reads the Supabase session. The rules in `access.ts` don't change. |
-| **Allowed emails** | `ALLOWED_EMAILS` | The same `ALLOWED_EMAILS`, set in Cloudflare's settings |
-| **Hosting** | Your Mac (`localhost:3000`) | Cloudflare, deployed automatically from GitHub |
-| **AI concierge** | Demo AI, or a key in `.env.local` / the browser | The same code. Keys go into Cloudflare's encrypted "secrets" instead of `.env.local`. |
-| **Place search** | Demo catalogue (`PLACES_PROVIDER=demo`) | `PLACES_PROVIDER=google` + `GOOGLE_PLACES_API_KEY`. The adapter is already written (`src/lib/integrations/places/google.ts`); restrict the key to the Places API. |
-| **Calendar** | `.ics` download + feed (Apple Calendar on this Mac) | The same feed works in Google Calendar once the app has a public address. Optional: a `GoogleCalendarSync` class that writes events straight into Google Calendar, using the Google sign-in with the extra "calendar.events" permission. |
-| **Email digest** | Preview page only | Send the same text daily with an email service (e.g. Resend) from a scheduled job (Cloudflare Cron Trigger). |
+| `DATA_BACKEND` | `sqlite`: the local file `data/dev.db` | `supabase`: Supabase Postgres (`src/lib/data/supabase.ts`) |
+| `AUTH_MODE` | `demo`: the two test buttons | `supabase`: **Continue with Google** (`/auth/login` → Google → `/auth/callback`) |
 
-### How the real keys plug in (Phase 2)
+What's included:
 
-Each outside service sits behind a small "contract" in `src/lib/integrations/`. The pages and rules only talk to the contract, so turning on a real service means **adding a key**, not rewriting code:
+- **Database:** `supabase/schema.sql` creates every table (`profiles`, `habits`, `habit_logs`, `planner_items`, `places` with `region` / `country` / `city`, `fridge_items`, `connected_calendars`, `google_tokens`, `user_settings`, `recommendations`, `points_ledger`, `quotes`). **Row Level Security** is on for every table, so each person can only read and change their own rows. The tests run this file in a real Postgres (PGlite) and check that one person can't see, change or create another person's rows.
+- **Google sign-in:** `@supabase/ssr` handles the session cookies, and `proxy.ts` checks the session on every page. After Google sends you back, `/auth/callback` checks `ALLOWED_EMAILS`. An email that isn't on the list is **signed out** and sent to `/login` with an **"Access restricted"** message. An empty list lets nobody in.
+- **Google Calendar access:** sign-in also asks for read-only calendar access (`calendar.readonly`). Google's tokens are saved in `google_tokens`, which only you can read, and renewed with `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+- **Calendar feed:** calendar apps can't sign in, so the feed uses `SUPABASE_SERVICE_ROLE_KEY`, on the server only, and still checks the allowed list.
+- **Google Places (New):** with `PLACES_PROVIDER=google` + `GOOGLE_PLACES_API_KEY`, "Find a place" searches Google Maps. City and country come from Google's structured address (with a backup that reads the address text), and the region is worked out from the country. If Google fails (wrong key, quota, offline), the curated picks show instead with a short note. Without a key, the curated picks are used.
+- **Cloudflare:** built with the official OpenNext adapter (`npm run cf:build`, settings in `wrangler.jsonc`). `better-sqlite3` is only loaded when `DATA_BACKEND=sqlite`, so the cloud build never needs it. The build and a `wrangler deploy --dry-run` pass, at 1.9 MB compressed (the free plan allows 3 MB). One caveat from the adapter: running `proxy.ts` on Cloudflare is marked "experimental", so test sign-in on a preview before relying on it.
 
-- **LLM keys:** `createLlmClient()` (`llm/index.ts`) looks for a browser key first, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`. In Cloudflare, add them as encrypted secrets (Settings → Variables and Secrets) and they work exactly as in `.env.local`. Never put keys in a variable starting with `NEXT_PUBLIC_`: those are sent to the browser.
-- **Google Places:** `getPlacesProvider()` (`places/index.ts`) switches to `GooglePlacesProvider` when `PLACES_PROVIDER=google` and a key are set. Saved places then also keep Google's place id and Maps link.
-- **Google Calendar:** the `CalendarSync` contract (`calendar/index.ts`) already has optional `pushItem` / `removeItem` methods. A `GoogleCalendarSync` would implement them, and the planner actions would call them after saving.
-- **Table availability:** the `BookingProvider` contract (`booking/types.ts`) has one job: "which times are free at this restaurant?". Phase 1 uses `DemoBookingProvider`. Live availability needs a partner agreement with each platform (TheFork and SevenRooms have partner APIs; Reserve with Google is run through Google's booking partners), so a real adapter is added per platform once access is granted, and `getBookingProvider()` returns it. Until then, saving a place's real booking link makes "Book" open the right page directly. Google Places can also fill in phone numbers and websites (add `places.nationalPhoneNumber,places.websiteUri,places.reservable` to the field mask; those fields cost more per request).
-- **Human-in-the-loop stays:** even with a real AI and live availability, the app only shows options. You book on the restaurant's platform, and "Mark as Booked → Add to Planner" (or "I've sent the request") is the only way anything is saved. Nothing is ever booked, paid for or emailed automatically.
+### Set-up checklist (one time)
 
-Planned steps, which we'll go through together one at a time:
-1. Push this repository to GitHub (`BlancaML`).
-2. Create a Supabase project, create the tables, and turn on "row level security" so the database itself enforces "you only see your own rows".
-3. Set up a Google sign-in client (in Google Cloud), connect it to Supabase, and add a `/auth/callback` page.
-4. Write `SupabaseStore` and switch `DATA_BACKEND` and `AUTH_MODE` to `supabase`.
-5. Connect the GitHub repository to Cloudflare, add the settings (`ALLOWED_EMAILS`, Supabase keys, and any AI / Google Places keys as secrets), and deploy.
-6. Optional: switch on Google Places, subscribe Google Calendar to the feed, and send the email digest.
+**1. Supabase** (supabase.com → New project)
+1. SQL Editor → New query → paste all of `supabase/schema.sql` → **Run**.
+2. Project Settings → API: copy the **Project URL**, the **anon / publishable key** and the **service_role / secret key**.
+3. Authentication → Sign In / Providers → **Google**: turn on, and paste the Google client ID and secret from step 2 below.
+4. Authentication → URL Configuration:
+   - **Site URL:** `http://localhost:3000` while testing (later, your Cloudflare address).
+   - **Redirect URLs:** add `http://localhost:3000/auth/callback` and, later, `https://<your-app>/auth/callback`.
 
-> ⚠️ The demo sign-in is **only for local testing**: the cookie just holds an email address, so anyone could fake it. It switches off as soon as `AUTH_MODE` is set to `supabase`. Never deploy with `AUTH_MODE=demo`.
+**2. Google Cloud** (console.cloud.google.com → create or pick a project)
+1. **APIs & Services → Library**: enable **Google Calendar API** and **Places API (New)**.
+2. **Google Auth Platform → Branding**: app name and support email. **Audience**: "External", status *Testing*, and add your own Gmail under **Test users**. **Data access**: add the scopes `openid`, `.../auth/userinfo.email`, `.../auth/userinfo.profile` and `https://www.googleapis.com/auth/calendar.readonly`.
+3. **Clients → Create client → Web application**:
+   - **Authorized JavaScript origins:** `http://localhost:3000` (later also `https://<your-app>`).
+   - **Authorized redirect URIs:** `https://<your-project-ref>.supabase.co/auth/v1/callback`. This is Supabase's address, not the app's: Google returns to Supabase, which then returns to `/auth/callback`.
+   - Copy the **Client ID** and **Client secret** into Supabase (step 1.3) and into `.env.local`.
+4. **Credentials → Create credentials → API key** for Places. Restrict it to **Places API (New)**.
+
+**3. `.env.local`** (then restart `npm run dev`)
+```
+DATA_BACKEND=supabase
+AUTH_MODE=supabase
+ALLOWED_EMAILS=you@gmail.com
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<anon key>
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>
+GOOGLE_CLIENT_ID=<client id>
+GOOGLE_CLIENT_SECRET=<client secret>
+PLACES_PROVIDER=google
+GOOGLE_PLACES_API_KEY=<places key>
+```
+
+**4. Cloudflare** (when ready to go online)
+1. `npm run cf:build` checks the cloud build. `npx wrangler login`, then `npm run cf:deploy`, publishes it to `https://daily-life-hub.<your-account>.workers.dev`.
+2. In Cloudflare → Workers → daily-life-hub → Settings → **Variables and Secrets**, add every value from step 3. Use **Secret** for the keys. (`DATA_BACKEND`, `AUTH_MODE` and `PLACES_PROVIDER` are already in `wrangler.jsonc`.)
+3. Add the new address to Supabase (Site URL + `…/auth/callback`) and to the Google client's JavaScript origins.
+4. Optional: connect the GitHub repository in Cloudflare (Workers → Settings → Builds) so every push deploys.
+
+> ⚠️ While the Google app is in *Testing*, Google ends calendar access after **7 days**. Sign out and in again (or publish the app) if "Sync your calendars" asks you to sign in.
+>
+> ⚠️ The demo sign-in is **only for local testing**: its cookie just holds an email address, so anyone could fake it. It switches off as soon as `AUTH_MODE=supabase`. Never deploy with `AUTH_MODE=demo`.
+
+### How the other keys plug in
+
+Each outside service sits behind a small "contract" in `src/lib/integrations/`, so turning on a real service means **adding a key**, not rewriting code:
+
+- **AI keys:** `createLlmClient()` looks for a browser key first, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`. On Cloudflare, add them as Secrets. Never put keys in a variable starting with `NEXT_PUBLIC_`: those are sent to the browser.
+- **Table availability:** the `BookingProvider` contract (`booking/types.ts`). Live availability needs a partner agreement with each platform (TheFork and SevenRooms have partner APIs; Reserve with Google works through Google's booking partners), so a real adapter is added once access is granted.
+- **Email digest:** the preview at `/settings/digest` could be sent daily with an email service (e.g. Resend) from a Cloudflare Cron Trigger.
+- **Human-in-the-loop stays:** the app only shows options. You book on the restaurant's platform, and nothing is ever booked, paid for or emailed automatically.
 
 More detail and a plain-English Q&A: see [`docs/WALKTHROUGH.md`](docs/WALKTHROUGH.md).

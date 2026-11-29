@@ -476,7 +476,7 @@ describe("concierge: reading the request", () => {
 });
 
 describe("concierge: calendar conflicts", () => {
-  const busy = [{ id: 1, userId: USER, title: "Concert", category: "concert" as const, date: TODAY, startTime: "20:30", endTime: "22:30", location: null, notes: null, done: false, createdAt: "" }];
+  const busy = [{ id: 1, userId: USER, title: "Concert", category: "concert" as const, date: TODAY, startTime: "20:30", endTime: "22:30", location: null, notes: null, done: false, createdAt: "", external: null }];
 
   it("spots overlaps and suggests the nearest free time", () => {
     expect(findConflicts(busy, "21:00")).toHaveLength(1);
@@ -1018,7 +1018,7 @@ describe("alerts", () => {
 });
 
 describe("calendar export (.ics)", () => {
-  const base = { id: 7, userId: USER, location: null, notes: null, done: false, createdAt: "" };
+  const base = { id: 7, userId: USER, location: null, notes: null, done: false, createdAt: "", external: null };
   const now = new Date("2026-11-25T08:00:00Z");
 
   it("writes timed and all-day events in the standard format", () => {

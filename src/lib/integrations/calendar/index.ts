@@ -27,7 +27,8 @@ export class IcsFeedSync implements CalendarSync {
 
   async buildFeed(store: DataStore, userId: string, today: ISODate) {
     // The last 3 months and the next 12: enough for a calendar, small enough to load fast.
-    const items = await store.listPlannerItems(userId, { from: addDays(today, -90), to: addDays(today, 365) });
+    // Only your own items: events copied in from Google / Apple stay in their own calendars (no echo, no duplicates).
+    const items = await store.listPlannerItems(userId, { from: addDays(today, -90), to: addDays(today, 365), includeExternal: false });
     return buildIcs(items, { includeAlarms: true, timeZone: this.opts.timeZone });
   }
 }

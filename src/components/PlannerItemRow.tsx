@@ -41,6 +41,15 @@ export function PlannerItemRow({ item, showDelete = false }: { item: PlannerItem
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className={`text-sm font-medium ${item.done ? "text-stone-400 line-through" : "text-stone-800"}`}>{item.title}</span>
           <CategoryBadge category={item.category} />
+          {item.external && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[11px] text-stone-500 ring-1 ring-stone-200"
+              title={`Synced from ${item.external.label}. Changes there show up at the next sync.`}
+            >
+              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.external.color }} aria-hidden />
+              {item.external.label}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-xs text-stone-500">
           <span className="tabular-nums">{time}</span>

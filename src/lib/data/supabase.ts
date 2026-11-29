@@ -1,0 +1,609 @@
+// Phase 2 storage: Supabase Postgres (tables in supabase/schema.sql).
+// This class fulfils the same `DataStore` contract as SqliteStore, so pages, rules and tests don't change.
+//
+// It is created per request with the signed-in person's Supabase client, so Row Level Security
+// also checks every query in the database. Every query ALSO filters by user_id, so the same class
+// is safe with the server-only "service" client (used by the calendar feed, which has no sign-in).
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CategoryId } from "../categories";
+import type { ISODate } from "../dates";
+import { validateRecipe } from "../recipes";
+import type {
+  CalendarKind,
+  CalendarPatch,
+  ConnectedCalendar,
+  DataStore,
+  ExternalEvent,
+  GoogleTokens,
+  Habit,
+  HabitLog,
+  LlmProviderId,
+  NewConnectedCalendar,
+  NewHabit,
+  NewPlannerItem,
+  NewPointsEntry,
+  NewRecommendation,
+  NewSavedPlace,
+  PlaceCategory,
+  PlaceFilter,
+  PlaceLocation,
+  PlannerItem,
+  PointsEntry,
+  Quote,
+  Recommendation,
+  RecommendationKind,
+  SavedPlace,
+  SettingsPatch,
+  UserSettings,
+} from "./types";
+
+type Row = Record<string, unknown>;
+
+export class SupabaseError extends Error {
+  constructor(action: string, detail: string) {
+    super(`Database error while trying to ${action}: ${detail}`);
+    this.name = "SupabaseError";
+  }
+}
+
+const DEFAULT_SETTINGS: Omit<UserSettings, "userId"> = {
+  llmProvider: "demo",
+  alertInApp: true,
+  alertBrowser: false,
+  alertEmailDigest: false,
+  alertDaysAhead: 7,
+  calendarToken: null,
+};
+
+// ---------- Rows (snake_case) ↔ app objects (camelCase) ----------
+
+const id = (v: unknown) => Number(v);
+const str = (v: unknown) => (v === null || v === undefined ? null : String(v));
+
+export const toHabit = (r: Row): Habit => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  name: String(r.name),
+  icon: String(r.icon),
+  target: str(r.target),
+  points: Number(r.points),
+  daysOfWeek: String(r.days_of_week),
+  archived: Boolean(r.archived),
+  createdAt: String(r.created_at),
+});
+
+export const toPlannerItem = (r: Row): PlannerItem => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  title: String(r.title),
+  category: r.category as CategoryId,
+  date: String(r.date) as ISODate,
+  startTime: str(r.start_time),
+  endTime: str(r.end_time),
+  location: str(r.location),
+  notes: str(r.notes),
+  done: Boolean(r.done),
+  createdAt: String(r.created_at),
+  external:
+    r.external_uid && r.external_calendar_id != null
+      ? {
+          calendarId: id(r.external_calendar_id),
+          uid: String(r.external_uid),
+          label: str(r.external_label) ?? "Calendar",
+          color: str(r.external_color) ?? "#78716c",
+        }
+      : null,
+});
+
+export const toRecommendation = (r: Row): Recommendation => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  kind: r.kind as RecommendationKind,
+  title: String(r.title),
+  description: String(r.description),
+  tag: str(r.tag),
+  favorite: Boolean(r.favorite),
+  shown: Boolean(r.shown),
+  lastShownAt: str(r.last_shown_at),
+  recipe: r.recipe_json ? validateRecipe(typeof r.recipe_json === "string" ? JSON.parse(r.recipe_json) : r.recipe_json) : null,
+});
+
+export const toPoints = (r: Row): PointsEntry => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  source: r.source as PointsEntry["source"],
+  refKey: String(r.ref_key),
+  points: Number(r.points),
+  description: String(r.description),
+  date: String(r.date) as ISODate,
+  createdAt: String(r.created_at),
+});
+
+export const toPlace = (r: Row): SavedPlace => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  name: String(r.name),
+  region: str(r.region),
+  country: str(r.country),
+  city: String(r.city),
+  category: r.category as PlaceCategory,
+  rating: Number(r.rating),
+  notes: str(r.notes),
+  mapsUrl: str(r.maps_url),
+  googlePlaceId: str(r.google_place_id),
+  priceRange: (str(r.price_range) as SavedPlace["priceRange"]) ?? null,
+  bookingPlatform: (str(r.booking_platform) as SavedPlace["bookingPlatform"]) ?? null,
+  bookingUrl: str(r.booking_url),
+  phone: str(r.phone),
+  email: str(r.email),
+  createdAt: String(r.created_at),
+});
+
+const placeRow = (p: NewSavedPlace) => ({
+  name: p.name,
+  region: p.region,
+  country: p.country,
+  city: p.city,
+  category: p.category,
+  rating: p.rating,
+  notes: p.notes,
+  maps_url: p.mapsUrl,
+  google_place_id: p.googlePlaceId,
+  price_range: p.priceRange ?? null,
+  booking_platform: p.bookingPlatform,
+  booking_url: p.bookingUrl,
+  phone: p.phone,
+  email: p.email,
+});
+
+const plannerRow = (i: NewPlannerItem) => ({
+  title: i.title,
+  category: i.category,
+  date: i.date,
+  start_time: i.startTime,
+  end_time: i.endTime,
+  location: i.location,
+  notes: i.notes,
+});
+
+export const toCalendar = (r: Row): ConnectedCalendar => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  kind: r.kind as CalendarKind,
+  externalId: String(r.external_id),
+  label: String(r.label),
+  color: String(r.color),
+  enabled: Boolean(r.enabled),
+  lastSyncedAt: str(r.last_synced_at),
+  lastError: str(r.last_error),
+});
+
+export const toSettings = (r: Row): UserSettings => ({
+  userId: String(r.user_id),
+  llmProvider: r.llm_provider as LlmProviderId,
+  alertInApp: Boolean(r.alert_in_app),
+  alertBrowser: Boolean(r.alert_browser),
+  alertEmailDigest: Boolean(r.alert_email_digest),
+  alertDaysAhead: Number(r.alert_days_ahead),
+  calendarToken: str(r.calendar_token),
+});
+
+/** "50%_off" → "50\%\_off": an exact (case-insensitive) match with ilike, no wildcards. */
+export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+// ---------- The store ----------
+
+export class SupabaseStore implements DataStore {
+  constructor(private readonly db: SupabaseClient) {}
+
+  /** Throw a readable error if Supabase reports one (never includes keys). */
+  private check<T>(action: string, result: { data: T; error: { message: string; code?: string } | null }): T {
+    if (result.error) throw new SupabaseError(action, result.error.message);
+    return result.data;
+  }
+
+  // ---------- Habits ----------
+
+  async listHabits(userId: string, opts: { includeArchived?: boolean } = {}) {
+    let q = this.db.from("habits").select("*").eq("user_id", userId);
+    if (!opts.includeArchived) q = q.eq("archived", false);
+    return (this.check("list habits", await q.order("id")) as Row[]).map(toHabit);
+  }
+
+  async getHabit(userId: string, habitId: number) {
+    const data = this.check("load a habit", await this.db.from("habits").select("*").eq("user_id", userId).eq("id", habitId).maybeSingle());
+    return data ? toHabit(data as Row) : null;
+  }
+
+  async insertHabit(userId: string, h: NewHabit) {
+    const row = { user_id: userId, name: h.name, icon: h.icon, target: h.target, points: h.points, days_of_week: h.daysOfWeek };
+    return toHabit(this.check("add a habit", await this.db.from("habits").insert(row).select().single()) as Row);
+  }
+
+  async archiveHabit(userId: string, habitId: number) {
+    this.check("archive a habit", await this.db.from("habits").update({ archived: true }).eq("user_id", userId).eq("id", habitId));
+  }
+
+  async updateHabit(userId: string, habitId: number, h: NewHabit) {
+    const row = { name: h.name, icon: h.icon, target: h.target, points: h.points, days_of_week: h.daysOfWeek };
+    const data = this.check("update a habit", await this.db.from("habits").update(row).eq("user_id", userId).eq("id", habitId).select().maybeSingle());
+    return data ? toHabit(data as Row) : null;
+  }
+
+  async deleteHabit(userId: string, habitId: number) {
+    const data = this.check("delete a habit", await this.db.from("habits").delete().eq("user_id", userId).eq("id", habitId).select("id"));
+    return (data as Row[]).length > 0;
+  }
+
+  // ---------- Habit check-offs ----------
+
+  async listHabitLogs(userId: string, range: { from: ISODate; to: ISODate }): Promise<HabitLog[]> {
+    const data = this.check(
+      "list check-offs",
+      await this.db.from("habit_logs").select("id, habit_id, date").eq("user_id", userId).gte("date", range.from).lte("date", range.to).order("date"),
+    ) as Row[];
+    return data.map((r) => ({ id: id(r.id), habitId: id(r.habit_id), date: String(r.date) as ISODate }));
+  }
+
+  async addHabitLog(userId: string, habitId: number, date: ISODate) {
+    const data = this.check(
+      "check off a habit",
+      await this.db
+        .from("habit_logs")
+        .upsert({ user_id: userId, habit_id: habitId, date }, { onConflict: "habit_id,date", ignoreDuplicates: true })
+        .select("id"),
+    ) as Row[];
+    return data.length > 0;
+  }
+
+  async removeHabitLog(userId: string, habitId: number, date: ISODate) {
+    const data = this.check(
+      "un-check a habit",
+      await this.db.from("habit_logs").delete().eq("user_id", userId).eq("habit_id", habitId).eq("date", date).select("id"),
+    ) as Row[];
+    return data.length > 0;
+  }
+
+  // ---------- Planner ----------
+
+  async listPlannerItems(
+    userId: string,
+    filter: { from?: ISODate; to?: ISODate; category?: CategoryId; done?: boolean; includeExternal?: boolean } = {},
+  ) {
+    let q = this.db.from("planner_items").select("*").eq("user_id", userId);
+    if (filter.from) q = q.gte("date", filter.from);
+    if (filter.to) q = q.lte("date", filter.to);
+    if (filter.category) q = q.eq("category", filter.category);
+    if (filter.done !== undefined) q = q.eq("done", filter.done);
+    if (filter.includeExternal === false) q = q.is("external_uid", null);
+    const rows = (this.check("list planner items", await q.order("date").order("start_time", { nullsFirst: false }).order("id")) as Row[]).map(toPlannerItem);
+    return rows;
+  }
+
+  async getPlannerItem(userId: string, itemId: number) {
+    const data = this.check("load a planner item", await this.db.from("planner_items").select("*").eq("user_id", userId).eq("id", itemId).maybeSingle());
+    return data ? toPlannerItem(data as Row) : null;
+  }
+
+  async insertPlannerItem(userId: string, item: NewPlannerItem) {
+    return toPlannerItem(this.check("add to the planner", await this.db.from("planner_items").insert({ user_id: userId, ...plannerRow(item) }).select().single()) as Row);
+  }
+
+  async setPlannerItemDone(userId: string, itemId: number, done: boolean) {
+    this.check("tick off an item", await this.db.from("planner_items").update({ done }).eq("user_id", userId).eq("id", itemId));
+  }
+
+  async updatePlannerItem(userId: string, itemId: number, item: NewPlannerItem) {
+    const data = this.check(
+      "update a planner item",
+      await this.db.from("planner_items").update(plannerRow(item)).eq("user_id", userId).eq("id", itemId).select().maybeSingle(),
+    );
+    return data ? toPlannerItem(data as Row) : null;
+  }
+
+  async deletePlannerItem(userId: string, itemId: number) {
+    this.check("delete a planner item", await this.db.from("planner_items").delete().eq("user_id", userId).eq("id", itemId));
+  }
+
+  // ---------- Places ----------
+
+  async listPlaces(userId: string, filter: PlaceFilter = {}) {
+    let q = this.db.from("places").select("*").eq("user_id", userId);
+    if (filter.region) q = q.ilike("region", escapeLike(filter.region));
+    if (filter.country) q = q.ilike("country", escapeLike(filter.country));
+    if (filter.city) q = q.ilike("city", escapeLike(filter.city));
+    if (filter.category) q = q.eq("category", filter.category);
+    if (filter.minRating) q = q.gte("rating", filter.minRating);
+    const rows = (this.check("list places", await q.order("rating", { ascending: false })) as Row[]).map(toPlace);
+    // Same order as SQLite: best rated first, then A–Z ignoring capitals.
+    return rows.sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  }
+
+  async getPlace(userId: string, placeId: number) {
+    const data = this.check("load a place", await this.db.from("places").select("*").eq("user_id", userId).eq("id", placeId).maybeSingle());
+    return data ? toPlace(data as Row) : null;
+  }
+
+  async insertPlace(userId: string, p: NewSavedPlace) {
+    return toPlace(this.check("save a place", await this.db.from("places").insert({ user_id: userId, ...placeRow(p) }).select().single()) as Row);
+  }
+
+  async updatePlace(userId: string, placeId: number, p: NewSavedPlace) {
+    const data = this.check("update a place", await this.db.from("places").update(placeRow(p)).eq("user_id", userId).eq("id", placeId).select().maybeSingle());
+    return data ? toPlace(data as Row) : null;
+  }
+
+  async deletePlace(userId: string, placeId: number) {
+    this.check("delete a place", await this.db.from("places").delete().eq("user_id", userId).eq("id", placeId));
+  }
+
+  async listPlaceLocations(userId: string): Promise<PlaceLocation[]> {
+    const rows = this.check("list place locations", await this.db.from("places").select("region, country, city").eq("user_id", userId)) as Row[];
+    const groups = new Map<string, PlaceLocation>();
+    for (const r of rows) {
+      const key = [r.region, r.country, r.city].map((v) => String(v ?? "").toLowerCase()).join("|");
+      const g = groups.get(key) ?? { region: str(r.region), country: str(r.country), city: String(r.city), count: 0 };
+      g.count++;
+      groups.set(key, g);
+    }
+    return [...groups.values()].sort((a, b) => b.count - a.count || a.city.localeCompare(b.city));
+  }
+
+  // ---------- Settings ----------
+
+  async getSettings(userId: string): Promise<UserSettings> {
+    const data = this.check("load settings", await this.db.from("user_settings").select("*").eq("user_id", userId).maybeSingle());
+    return data ? toSettings(data as Row) : { userId, ...DEFAULT_SETTINGS };
+  }
+
+  async updateSettings(userId: string, patch: SettingsPatch) {
+    const next = { ...(await this.getSettings(userId)), ...patch };
+    const row = {
+      user_id: userId,
+      llm_provider: next.llmProvider,
+      alert_in_app: next.alertInApp,
+      alert_browser: next.alertBrowser,
+      alert_email_digest: next.alertEmailDigest,
+      alert_days_ahead: next.alertDaysAhead,
+      calendar_token: next.calendarToken,
+      updated_at: new Date().toISOString(),
+    };
+    this.check("save settings", await this.db.from("user_settings").upsert(row, { onConflict: "user_id" }));
+    return this.getSettings(userId);
+  }
+
+  /** Needs the service client (the feed has no sign-in, so RLS would hide every row). */
+  async findUserIdByCalendarToken(token: string) {
+    if (!token) return null;
+    const data = this.check("check a calendar feed", await this.db.from("user_settings").select("user_id").eq("calendar_token", token).maybeSingle());
+    return data ? String((data as Row).user_id) : null;
+  }
+
+  // ---------- Connected calendars ----------
+
+  async listCalendars(userId: string) {
+    const data = this.check("list calendars", await this.db.from("connected_calendars").select("*").eq("user_id", userId).order("kind").order("label")) as Row[];
+    return data.map(toCalendar);
+  }
+
+  async saveCalendar(userId: string, c: NewConnectedCalendar) {
+    const row = { user_id: userId, kind: c.kind, external_id: c.externalId, label: c.label, color: c.color, enabled: c.enabled };
+    return toCalendar(
+      this.check("save a calendar", await this.db.from("connected_calendars").upsert(row, { onConflict: "user_id,kind,external_id" }).select().single()) as Row,
+    );
+  }
+
+  async updateCalendar(userId: string, calendarId: number, patch: CalendarPatch) {
+    const row: Row = {};
+    if (patch.label !== undefined) row.label = patch.label;
+    if (patch.color !== undefined) row.color = patch.color;
+    if (patch.enabled !== undefined) row.enabled = patch.enabled;
+    if (patch.lastSyncedAt !== undefined) row.last_synced_at = patch.lastSyncedAt;
+    if (patch.lastError !== undefined) row.last_error = patch.lastError;
+    if (Object.keys(row).length === 0) return;
+    this.check("update a calendar", await this.db.from("connected_calendars").update(row).eq("user_id", userId).eq("id", calendarId));
+    if (row.label !== undefined || row.color !== undefined) {
+      const cal = this.check("load a calendar", await this.db.from("connected_calendars").select("label, color").eq("user_id", userId).eq("id", calendarId).maybeSingle()) as Row | null;
+      if (cal) {
+        this.check(
+          "relabel synced events",
+          await this.db.from("planner_items").update({ external_label: cal.label, external_color: cal.color }).eq("user_id", userId).eq("external_calendar_id", calendarId),
+        );
+      }
+    }
+  }
+
+  async deleteCalendar(userId: string, calendarId: number) {
+    this.check("remove synced events", await this.db.from("planner_items").delete().eq("user_id", userId).eq("external_calendar_id", calendarId));
+    this.check("remove a calendar", await this.db.from("connected_calendars").delete().eq("user_id", userId).eq("id", calendarId));
+  }
+
+  async replaceExternalEvents(
+    userId: string,
+    calendar: Pick<ConnectedCalendar, "id" | "label" | "color">,
+    events: ExternalEvent[],
+    range: { from: ISODate; to: ISODate },
+  ) {
+    const result = { added: 0, updated: 0, removed: 0, skipped: 0 };
+    const unique = [...new Map(events.map((e) => [e.uid, e])).values()];
+    // Who already owns each uid (this calendar, another one, or nobody)?
+    const owners = new Map<string, { id: number; cal: number }>();
+    for (let i = 0; i < unique.length; i += 200) {
+      const chunk = unique.slice(i, i + 200).map((e) => e.uid);
+      const rows = this.check(
+        "check synced events",
+        await this.db.from("planner_items").select("id, external_uid, external_calendar_id").eq("user_id", userId).in("external_uid", chunk),
+      ) as Row[];
+      for (const r of rows) owners.set(String(r.external_uid), { id: id(r.id), cal: id(r.external_calendar_id) });
+    }
+    const mine = unique.filter((e) => {
+      const owner = owners.get(e.uid);
+      if (owner && owner.cal !== calendar.id) {
+        result.skipped++;
+        return false;
+      }
+      if (owner) result.updated++;
+      else result.added++;
+      return true;
+    });
+    // Upsert never sends "done", so your ticks survive every sync.
+    const rows = mine.map((e) => ({
+      user_id: userId,
+      title: e.title,
+      category: e.category,
+      date: e.date,
+      start_time: e.startTime,
+      end_time: e.endTime,
+      location: e.location,
+      notes: e.notes,
+      external_calendar_id: calendar.id,
+      external_uid: e.uid,
+      external_label: calendar.label,
+      external_color: calendar.color,
+    }));
+    for (let i = 0; i < rows.length; i += 200) {
+      this.check("save synced events", await this.db.from("planner_items").upsert(rows.slice(i, i + 200), { onConflict: "user_id,external_uid" }));
+    }
+    // Remove this calendar's events in the range that no longer exist there.
+    const existing = this.check(
+      "list synced events",
+      await this.db
+        .from("planner_items")
+        .select("id, external_uid")
+        .eq("user_id", userId)
+        .eq("external_calendar_id", calendar.id)
+        .gte("date", range.from)
+        .lte("date", range.to),
+    ) as Row[];
+    const keep = new Set(mine.map((e) => e.uid));
+    const stale = existing.filter((r) => !keep.has(String(r.external_uid))).map((r) => id(r.id));
+    for (let i = 0; i < stale.length; i += 200) {
+      this.check("remove old synced events", await this.db.from("planner_items").delete().eq("user_id", userId).in("id", stale.slice(i, i + 200)));
+    }
+    result.removed = stale.length;
+    return result;
+  }
+
+  async getGoogleTokens(userId: string): Promise<GoogleTokens | null> {
+    const data = this.check("load Google access", await this.db.from("google_tokens").select("*").eq("user_id", userId).maybeSingle()) as Row | null;
+    if (!data) return null;
+    return { accessToken: str(data.access_token), refreshToken: str(data.refresh_token), expiresAt: str(data.expires_at) };
+  }
+
+  async saveGoogleTokens(userId: string, t: GoogleTokens) {
+    const row: Row = { user_id: userId, access_token: t.accessToken, expires_at: t.expiresAt, updated_at: new Date().toISOString() };
+    // Google only sends a refresh token sometimes: keep the old one when there's no new one.
+    if (t.refreshToken) row.refresh_token = t.refreshToken;
+    this.check("save Google access", await this.db.from("google_tokens").upsert(row, { onConflict: "user_id" }));
+  }
+
+  async getUserEmail(userId: string) {
+    const data = this.check("load a profile", await this.db.from("profiles").select("email").eq("id", userId).maybeSingle()) as Row | null;
+    return data ? str(data.email) : null;
+  }
+
+  // ---------- Fridge ----------
+
+  async listFridgeItems(userId: string) {
+    const data = this.check("list your fridge", await this.db.from("fridge_items").select("name").eq("user_id", userId)) as Row[];
+    return data.map((r) => String(r.name)).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  }
+
+  async addFridgeItem(userId: string, name: string) {
+    const result = await this.db.from("fridge_items").insert({ user_id: userId, name });
+    if (result.error?.code === "23505") return false; // already there (unique, ignoring capitals)
+    this.check("add to your fridge", result);
+    return true;
+  }
+
+  async removeFridgeItem(userId: string, name: string) {
+    this.check("remove from your fridge", await this.db.from("fridge_items").delete().eq("user_id", userId).ilike("name", escapeLike(name)));
+  }
+
+  // ---------- Recommendations ----------
+
+  async listRecommendations(userId: string, kind?: RecommendationKind) {
+    let q = this.db.from("recommendations").select("*").eq("user_id", userId);
+    if (kind) q = q.eq("kind", kind);
+    return (this.check("list ideas", await q.order("id")) as Row[]).map(toRecommendation);
+  }
+
+  async insertRecommendations(userId: string, items: NewRecommendation[]) {
+    if (items.length === 0) return;
+    const now = new Date().toISOString();
+    const rows = items.map((r) => ({
+      user_id: userId,
+      kind: r.kind,
+      title: r.title,
+      description: r.description,
+      tag: r.tag,
+      shown: Boolean(r.shown),
+      last_shown_at: r.shown ? now : null,
+      recipe_json: r.recipe ?? null,
+    }));
+    this.check("add ideas", await this.db.from("recommendations").insert(rows));
+  }
+
+  async updateRecommendation(userId: string, recId: number, patch: Partial<Pick<Recommendation, "favorite" | "shown" | "lastShownAt">>) {
+    const row: Row = {};
+    if (patch.favorite !== undefined) row.favorite = patch.favorite;
+    if (patch.shown !== undefined) row.shown = patch.shown;
+    if (patch.lastShownAt !== undefined) row.last_shown_at = patch.lastShownAt;
+    if (Object.keys(row).length === 0) return;
+    this.check("update an idea", await this.db.from("recommendations").update(row).eq("user_id", userId).eq("id", recId));
+  }
+
+  // ---------- Points ----------
+
+  async addPoints(userId: string, entry: NewPointsEntry) {
+    const data = this.check(
+      "add points",
+      await this.db
+        .from("points_ledger")
+        .upsert(
+          { user_id: userId, source: entry.source, ref_key: entry.refKey, points: entry.points, description: entry.description, date: entry.date },
+          { onConflict: "user_id,ref_key", ignoreDuplicates: true },
+        )
+        .select("id"),
+    ) as Row[];
+    return data.length > 0;
+  }
+
+  async removePoints(userId: string, refKey: string) {
+    this.check("remove points", await this.db.from("points_ledger").delete().eq("user_id", userId).eq("ref_key", refKey));
+  }
+
+  async removePointsByPrefix(userId: string, prefix: string) {
+    this.check("remove points", await this.db.from("points_ledger").delete().eq("user_id", userId).like("ref_key", `${escapeLike(prefix)}%`));
+  }
+
+  async sumPoints(userId: string, opts: { from?: ISODate; to?: ISODate } = {}) {
+    let q = this.db.from("points_ledger").select("points").eq("user_id", userId);
+    if (opts.from) q = q.gte("date", opts.from);
+    if (opts.to) q = q.lte("date", opts.to);
+    const data = this.check("add up points", await q) as Row[];
+    return data.reduce((sum, r) => sum + Number(r.points), 0);
+  }
+
+  async listPoints(userId: string, opts: { limit?: number } = {}) {
+    const data = this.check(
+      "list points",
+      await this.db
+        .from("points_ledger")
+        .select("*")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(opts.limit ?? 20),
+    ) as Row[];
+    return data.map(toPoints);
+  }
+
+  // ---------- Quotes ----------
+
+  async listQuotes(): Promise<Quote[]> {
+    const data = this.check("list quotes", await this.db.from("quotes").select("id, text, author, mood").order("id")) as Row[];
+    return data.map((r) => ({ id: id(r.id), text: String(r.text), author: String(r.author), mood: r.mood as Quote["mood"] }));
+  }
+}
