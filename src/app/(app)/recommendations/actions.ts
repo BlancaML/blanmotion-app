@@ -5,7 +5,7 @@
 import { getAppContext } from "@/lib/app-context";
 import { getCategory } from "@/lib/categories";
 import { formatShort } from "@/lib/dates";
-import { ideaToPlannerItems, ideaToWishlistPlace } from "@/lib/ideas";
+import { ideaToPlannerItems, ideaToWishlistPlace, withoutDuplicates } from "@/lib/ideas";
 import { resolveConciergeEngine } from "@/lib/integrations/llm";
 import { RECIPES, toRecipe, validateRecipe, type Recipe } from "@/lib/recipes";
 import { groceriesFor, mealToPlannerItem, moreMealIdeas, setFridgeItem, suggestFromFridge } from "@/lib/services/meals";
@@ -129,10 +129,14 @@ export async function addIdeaToPlannerAction(_prev: FormState, form: FormData): 
   if (!idea) return { ok: false, message: "That idea no longer exists." };
   const result = ideaToPlannerItems(idea, { start: form.get("start"), end: form.get("end"), category: form.get("category"), today });
   if (!result.ok) return { ok: false, message: result.error };
-  for (const item of result.items) await store.insertPlannerItem(user.id, item);
-  refreshAll();
   const first = result.items[0];
   const label = getCategory(first.category);
-  const span = result.items.length > 1 && first.category !== "readings" ? ` (${result.items.length} days)` : "";
-  return { ok: true, message: `${label.icon} Added to ${label.label} on ${formatShort(first.date)}${span}.` };
+  const existing = await store.listPlannerItems(user.id, { from: first.date, to: result.items.at(-1)!.date, category: first.category });
+  const { fresh, skipped } = withoutDuplicates(result.items, existing);
+  if (fresh.length === 0) return { ok: true, message: `${label.icon} Already in your Planner on ${formatShort(first.date)}, nothing added twice.` };
+  for (const item of fresh) await store.insertPlannerItem(user.id, item);
+  refreshAll();
+  const span = fresh.length > 1 && first.category !== "readings" ? ` (${fresh.length} days)` : "";
+  const note = skipped ? ` ${skipped} ${skipped === 1 ? "day was" : "days were"} already there.` : "";
+  return { ok: true, message: `${label.icon} Added to ${label.label} from ${formatShort(fresh[0].date)}${span}.${note}` };
 }

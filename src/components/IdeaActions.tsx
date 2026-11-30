@@ -34,7 +34,15 @@ export function IdeaActions({
   const [planState, plan] = useActionState<FormState, FormData>(addIdeaToPlannerAction, null);
   const [wishState, wish] = useActionState<FormState, FormData>(saveIdeaToWishlistAction, null);
   const [start, setStart] = useState(today);
-  const toggle = (which: "plan" | "wish") => setOpen((o) => (o === which ? null : which));
+  // Which answer was showing when a panel was opened: once a newer answer is a success, the panel closes itself.
+  const [openedWith, setOpenedWith] = useState<{ plan: FormState; wish: FormState }>({ plan: null, wish: null });
+  const planOpen = open === "plan" && !(planState?.ok && planState !== openedWith.plan);
+  const wishOpen = open === "wish" && !(wishState?.ok && wishState !== openedWith.wish);
+  const toggle = (which: "plan" | "wish") => {
+    const isOpen = which === "plan" ? planOpen : wishOpen;
+    setOpenedWith({ plan: planState, wish: wishState });
+    setOpen(isOpen ? null : which);
+  };
 
   return (
     <div className="mt-3 space-y-2">
@@ -48,13 +56,13 @@ export function IdeaActions({
               </SubmitButton>
             </form>
           ) : (
-            <button type="button" aria-expanded={open === "wish"} onClick={() => toggle("wish")} className={`${button} bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100`}>
+            <button type="button" aria-expanded={wishOpen} onClick={() => toggle("wish")} className={`${button} bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100`}>
               ✨ Save to Wishlist
             </button>
           ))}
         <button
           type="button"
-          aria-expanded={open === "plan"}
+          aria-expanded={planOpen}
           onClick={() => toggle("plan")}
           className={`${button} bg-emerald-50 text-emerald-800 ring-emerald-200 hover:bg-emerald-100`}
         >
@@ -62,7 +70,7 @@ export function IdeaActions({
         </button>
       </div>
 
-      {open === "wish" && !location && (
+      {wishOpen && !location && (
         <form action={wish} className="space-y-2 rounded-lg bg-white p-2.5 ring-1 ring-stone-200">
           <input type="hidden" name="id" value={id} />
           <p className="text-[11px] text-stone-500">Where is it? (used for the map and filters)</p>
@@ -76,7 +84,7 @@ export function IdeaActions({
         </form>
       )}
 
-      {open === "plan" && (
+      {planOpen && (
         <form action={plan} className="space-y-2 rounded-lg bg-white p-2.5 ring-1 ring-stone-200">
           <input type="hidden" name="id" value={id} />
           {/* Stacked: the idea cards can be narrow (3 per row), and date boxes need the room. */}

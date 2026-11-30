@@ -4,6 +4,7 @@
 // New places come from "Find a place" (Google Places search), or from ✨ Save to Wishlist on the Ideas page.
 
 import Link from "next/link";
+import { BeenThereForm } from "@/components/BeenThereForm";
 import { PlaceFilters, type FilterOption } from "@/components/PlaceFilters";
 import { PlacesMap } from "@/components/PlacesMap";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -302,7 +303,7 @@ function PlaceCard({ place: p }: { place: SavedPlace }) {
   );
 }
 
-/** One click to move a place between the two lists. Moving to favourites asks for your rating. */
+/** One click to move a place to the Wishlist; moving it back to favourites needs your rating ("Not been yet" does nothing). */
 function StatusToggle({ place: p }: { place: SavedPlace }) {
   if (p.status === "favorite") {
     return (
@@ -314,18 +315,5 @@ function StatusToggle({ place: p }: { place: SavedPlace }) {
       </form>
     );
   }
-  return (
-    <form action={setPlaceStatusAction} className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-stone-50 p-1.5">
-      <input type="hidden" name="id" value={p.id} />
-      <span className="text-[11px] text-stone-500">Been there?</span>
-      <select name="rating" defaultValue="4" aria-label={`Your rating for ${p.name}`} className="field !w-auto !py-0.5 text-[11px]">
-        {[5, 4, 3, 2, 1].map((r) => (
-          <option key={r} value={r}>{stars(r)}</option>
-        ))}
-      </select>
-      <SubmitButton name="status" value="favorite" pendingLabel="Moving…" className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700">
-        ❤️ Move to Favourites
-      </SubmitButton>
-    </form>
-  );
+  return <BeenThereForm id={p.id} name={p.name} />;
 }

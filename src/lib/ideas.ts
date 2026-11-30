@@ -48,11 +48,14 @@ export function defaultIdeaCategory(idea: Idea): CategoryId {
 /** Which kind of saved place an idea becomes on /places. */
 export function ideaPlaceCategory(idea: Idea): PlaceCategory {
   const t = text(idea);
-  if (/ski/i.test(t)) return "ski_resort";
-  if (/beach|coast/i.test(t)) return "beach";
-  if (OUTDOOR.test(t)) return "park";
-  if (/museum|gallery/i.test(t)) return "museum";
-  if (/market|shop/i.test(t)) return "shop";
+  // A whole city ("Edinburgh, Scotland", tagged Trip / City break) is a sight, whatever its description mentions.
+  if (TRIP.test(idea.tag ?? "")) return "sight";
+  // Whole words only, so "bookshops" isn't a shop and "skip" isn't skiing.
+  if (/\bski(ing)?\b/i.test(t)) return "ski_resort";
+  if (/\b(beach|coast(al)?)\b/i.test(t)) return "beach";
+  if (OUTDOOR.test(idea.tag ?? "") || OUTDOOR.test(idea.title)) return "park";
+  if (/\b(museum|gallery)\b/i.test(t)) return "museum";
+  if (/\b(markets?|shops?|shopping)\b/i.test(t)) return "shop";
   return "sight";
 }
 
@@ -139,6 +142,17 @@ export function ideaToPlannerItems(
     });
   }
   return { ok: true, items };
+}
+
+/** Drop events that are already in your Planner (same day, category and title), so a second click never duplicates. */
+export function withoutDuplicates(
+  items: NewPlannerItem[],
+  existing: Pick<NewPlannerItem, "title" | "category" | "date">[],
+): { fresh: NewPlannerItem[]; skipped: number } {
+  const key = (i: Pick<NewPlannerItem, "title" | "category" | "date">) => `${i.date}|${i.category}|${i.title.trim().toLowerCase()}`;
+  const have = new Set(existing.map(key));
+  const fresh = items.filter((i) => !have.has(key(i)));
+  return { fresh, skipped: items.length - fresh.length };
 }
 
 /** Handy dates for the pickers: this weekend, next month, the start of summer. */

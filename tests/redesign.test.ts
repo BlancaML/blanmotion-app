@@ -14,7 +14,7 @@ import { SupabaseStore, isMissingStatusColumn, toPlace } from "@/lib/data/supaba
 import type { NewSavedPlace, Recommendation } from "@/lib/data/types";
 import { KNOWN_COUNTRIES } from "@/lib/geo";
 import { buildMapData, cityCoords, countryCoords, placeCoords } from "@/lib/geo-coords";
-import { bookTitleAuthor, datePresets, defaultIdeaCategory, ideaLocation, ideaToPlannerItems, ideaToWishlistPlace, plannerChoicesFor } from "@/lib/ideas";
+import { bookTitleAuthor, datePresets, defaultIdeaCategory, ideaLocation, ideaToPlannerItems, ideaToWishlistPlace, plannerChoicesFor, withoutDuplicates } from "@/lib/ideas";
 import { GEMINI_DEFAULT_MODEL, GEMINI_FALLBACK_MODELS } from "@/lib/integrations/llm/gemini";
 import { LlmError, type LlmClient } from "@/lib/integrations/llm/types";
 import { validateNewPlace } from "@/lib/places";
@@ -298,6 +298,14 @@ describe("Ideas → ✨ Wishlist and 📅 Planner", () => {
     expect(ideaToWishlistPlace(idea({ title: "Sunrise hike", tag: "Outdoors" }), { city: "Montseny", country: "Spain" })).toMatchObject({ ok: true, value: { city: "Montseny" } });
   });
 
+  it("files ideas under the right kind of place (whole words only)", () => {
+    const edinburgh = idea({ title: "Edinburgh, Scotland", description: "Old Town wynds, Arthur's Seat and cosy bookshops.", tag: "Trip" });
+    expect(ideaToWishlistPlace(edinburgh)).toMatchObject({ ok: true, value: { category: "sight" } }); // not "Shop" because of "bookshops"
+    expect(ideaToWishlistPlace(idea({ title: "Porto, Portugal", description: "Riverside walks and a port cellar tour." }))).toMatchObject({ value: { category: "sight" } });
+    expect(ideaToWishlistPlace(idea({ title: "Prado Museum — Madrid, Spain", tag: "Museum", description: "Paintings." }))).toMatchObject({ value: { category: "museum" } });
+    expect(ideaToWishlistPlace(idea({ title: "Mercado de San Miguel — Madrid, Spain", tag: "Food", description: "A covered food market." }))).toMatchObject({ value: { category: "shop" } });
+  });
+
   it("starter ideas include outdoor and cultural places", () => {
     const places = DEFAULT_RECOMMENDATIONS.filter((r) => r.kind === "place");
     expect(places.filter((r) => defaultIdeaCategory(r) === "outdoor").length).toBeGreaterThanOrEqual(5);
@@ -333,6 +341,19 @@ describe("Ideas → ✨ Wishlist and 📅 Planner", () => {
       ["Finish reading: Atomic Habits — James Clear", "readings", "2027-07-31"],
     ]);
     expect(ideaToPlannerItems(book, { start: "2027-06-21", today: TODAY }).ok && ideaToPlannerItems(book, { start: "2027-06-21", today: TODAY })).toMatchObject({ items: [{ date: "2027-06-21" }] });
+  });
+
+  it("adding the same plan twice never duplicates it", () => {
+    const trip = ideaToPlannerItems(idea({ title: "Edinburgh, Scotland", tag: "Trip" }), { start: "2027-01-22", end: "2027-01-24", category: "trip", today: TODAY });
+    if (!trip.ok) throw new Error(trip.error);
+    // Already there: the 22nd as a single-day trip (any capitalisation).
+    const existing = [{ title: "trip: EDINBURGH, United Kingdom", category: "trip" as const, date: "2027-01-22" }];
+    const { fresh, skipped } = withoutDuplicates(trip.items, existing);
+    expect(fresh.map((i) => i.date)).toEqual(["2027-01-23", "2027-01-24"]);
+    expect(skipped).toBe(1);
+    expect(withoutDuplicates(trip.items, trip.items).fresh).toEqual([]);
+    // Same day but another category or title is a different event.
+    expect(withoutDuplicates(trip.items, [{ ...existing[0], category: "outdoor" }]).skipped).toBe(0);
   });
 
   it("refuses dates in the past, backwards ranges and very long plans", () => {
