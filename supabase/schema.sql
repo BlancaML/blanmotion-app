@@ -192,6 +192,32 @@ create table if not exists public.fridge_items (
 );
 create unique index if not exists fridge_items_user_name_idx on public.fridge_items (user_id, lower(name));
 
+-- ---------- Trips + packing lists ----------
+
+create table if not exists public.trips (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name       text not null check (length(name) between 1 and 80),
+  city       text not null check (length(city) between 1 and 60),
+  country    text,
+  region     text,
+  start_date date not null,
+  end_date   date not null,
+  notes      text check (length(notes) <= 1000),
+  created_at timestamptz not null default now(),
+  check (end_date >= start_date)
+);
+create index if not exists trips_user_start_idx on public.trips (user_id, start_date);
+
+create table if not exists public.trip_items (
+  id      bigint generated always as identity primary key,
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  trip_id bigint not null references public.trips (id) on delete cascade,
+  text    text not null check (length(text) between 1 and 80),
+  packed  boolean not null default false
+);
+create index if not exists trip_items_trip_idx on public.trip_items (trip_id);
+
 -- ---------- Connected calendars + Google tokens ----------
 
 create table if not exists public.connected_calendars (
@@ -245,7 +271,7 @@ declare
 begin
   foreach t in array array[
     'habits', 'habit_logs', 'planner_items', 'recommendations', 'points_ledger', 'places',
-    'fridge_items', 'connected_calendars', 'google_tokens', 'user_settings'
+    'fridge_items', 'connected_calendars', 'google_tokens', 'user_settings', 'trips', 'trip_items'
   ] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists "Own rows" on public.%I', t);
@@ -281,6 +307,26 @@ drop trigger if exists habit_logs_owner on public.habit_logs;
 create trigger habit_logs_owner
   before insert or update on public.habit_logs
   for each row execute function public.habit_belongs_to_user();
+
+-- A packing-list line can only be added to one of your own trips.
+create or replace function public.trip_belongs_to_user()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.trips t where t.id = new.trip_id and t.user_id = new.user_id) then
+    raise exception 'trip % does not belong to this user', new.trip_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trip_items_owner on public.trip_items;
+create trigger trip_items_owner
+  before insert or update on public.trip_items
+  for each row execute function public.trip_belongs_to_user();
 
 -- Signed-in people use these tables through the API; signed-out visitors (anon) get nothing.
 grant usage on schema public to authenticated;

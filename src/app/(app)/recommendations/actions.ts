@@ -5,7 +5,9 @@
 import { getAppContext } from "@/lib/app-context";
 import { getCategory } from "@/lib/categories";
 import { formatShort } from "@/lib/dates";
-import { ideaToPlannerItems, ideaToWishlistPlace, withoutDuplicates } from "@/lib/ideas";
+import { ideaLocation, ideaToPlannerItems, ideaToWishlistPlace, withoutDuplicates } from "@/lib/ideas";
+import { FeatureNotReadyError, type DataStore, type NewPlannerItem, type Recommendation } from "@/lib/data/types";
+import { findSameTrip, packingSuggestions, validateTrip } from "@/lib/trips";
 import { resolveConciergeEngine } from "@/lib/integrations/llm";
 import { RECIPES, toRecipe, validateRecipe, type Recipe } from "@/lib/recipes";
 import { groceriesFor, mealToPlannerItem, moreMealIdeas, setFridgeItem, suggestFromFridge } from "@/lib/services/meals";
@@ -135,8 +137,26 @@ export async function addIdeaToPlannerAction(_prev: FormState, form: FormData): 
   const { fresh, skipped } = withoutDuplicates(result.items, existing);
   if (fresh.length === 0) return { ok: true, message: `${label.icon} Already in your Planner on ${formatShort(first.date)}, nothing added twice.` };
   for (const item of fresh) await store.insertPlannerItem(user.id, item);
+  const tripNote = first.category === "trip" ? await ensureTripFor(user.id, store, idea, result.items) : "";
   refreshAll();
   const span = fresh.length > 1 && first.category !== "readings" ? ` (${fresh.length} days)` : "";
   const note = skipped ? ` ${skipped} ${skipped === 1 ? "day was" : "days were"} already there.` : "";
-  return { ok: true, message: `${label.icon} Added to ${label.label} from ${formatShort(fresh[0].date)}${span}.${note}` };
+  return { ok: true, message: `${label.icon} Added to ${label.label} from ${formatShort(fresh[0].date)}${span}.${note}${tripNote}` };
+}
+
+/** A trip planned from an idea also gets its own page under Trips (once; with a starter packing list). */
+async function ensureTripFor(userId: string, store: DataStore, idea: Recommendation, items: NewPlannerItem[]): Promise<string> {
+  const where = ideaLocation(idea.title);
+  if (!where) return "";
+  const result = validateTrip({ city: where.city, country: where.country, startDate: items[0].date, endDate: items.at(-1)!.date, name: `${where.city} trip` });
+  if (!result.ok) return "";
+  try {
+    if (findSameTrip(await store.listTrips(userId), result.value)) return "";
+    const trip = await store.insertTrip(userId, result.value);
+    await store.addTripItems(userId, trip.id, packingSuggestions(trip));
+    return " ✈️ It's under Trips too, with a packing list.";
+  } catch (error) {
+    if (error instanceof FeatureNotReadyError) return "";
+    throw error;
+  }
 }

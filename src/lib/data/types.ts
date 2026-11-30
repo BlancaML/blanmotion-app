@@ -136,6 +136,33 @@ export type NewSavedPlace = Pick<
   status?: PlaceStatus;
 };
 
+/** A trip: a city and dates, with its own packing list (its plans and places are found by city and dates). */
+export type Trip = {
+  id: number;
+  userId: string;
+  name: string; // "Edinburgh weekend"
+  city: string;
+  country: string | null;
+  region: string | null;
+  startDate: ISODate;
+  endDate: ISODate;
+  notes: string | null;
+  createdAt: string;
+};
+
+export type NewTrip = Pick<Trip, "name" | "city" | "country" | "region" | "startDate" | "endDate" | "notes">;
+
+/** One line of a trip's packing checklist. */
+export type TripItem = { id: number; tripId: number; text: string; packed: boolean };
+
+/** Thrown when a feature's table doesn't exist yet in the live database (supabase/schema.sql not re-run). */
+export class FeatureNotReadyError extends Error {
+  constructor(readonly feature: string) {
+    super(`${feature} needs one database update: run supabase/schema.sql again in the Supabase SQL editor.`);
+    this.name = "FeatureNotReadyError";
+  }
+}
+
 /** A calendar connected to the planner: one of your Google calendars, or an Apple / other .ics link. */
 export type CalendarKind = "google" | "ics";
 
@@ -274,6 +301,18 @@ export interface DataStore {
   /** Returns true if added (false if it was already there, in any capitalisation). */
   addFridgeItem(userId: string, name: string): Promise<boolean>;
   removeFridgeItem(userId: string, name: string): Promise<void>;
+
+  // Trips (sorted by start date) and their packing lists
+  listTrips(userId: string): Promise<Trip[]>;
+  getTrip(userId: string, id: number): Promise<Trip | null>;
+  insertTrip(userId: string, trip: NewTrip): Promise<Trip>;
+  updateTrip(userId: string, id: number, trip: NewTrip): Promise<Trip | null>;
+  /** Also deletes its packing list. */
+  deleteTrip(userId: string, id: number): Promise<void>;
+  listTripItems(userId: string, tripId: number): Promise<TripItem[]>;
+  addTripItems(userId: string, tripId: number, texts: string[]): Promise<void>;
+  setTripItemPacked(userId: string, itemId: number, packed: boolean): Promise<void>;
+  deleteTripItem(userId: string, itemId: number): Promise<void>;
 
   // Weekly recommendations
   listRecommendations(userId: string, kind?: RecommendationKind): Promise<Recommendation[]>;

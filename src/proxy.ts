@@ -54,6 +54,7 @@ async function supabaseProxy(request: NextRequest) {
 }
 
 export const config = {
-  // Run on every page except Next.js internals and static files (images, icons…).
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Run on every page except Next.js internals and static files (images, icons…), and the three
+  // files that let the app be installed on a phone (they hold no personal data).
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

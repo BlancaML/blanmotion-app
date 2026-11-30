@@ -124,6 +124,29 @@ export default async function SettingsPage() {
               Method: {getCalendarSync().label}. Bills and birthdays get a reminder at 9:00 the day before; timed appointments 2 hours before.
             </p>
           </Card>
+
+          <Card title="Add to your phone" icon="📱">
+            <p className="text-sm text-stone-600">Open this app from your home screen, full screen like a real app, with the 🌿 icon.</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl bg-stone-50 p-3 text-sm text-stone-700">
+                <p className="mb-1 font-semibold">iPhone (Safari)</p>
+                <ol className="list-decimal space-y-0.5 pl-4 text-xs text-stone-600">
+                  <li>Tap the Share button (square with an arrow).</li>
+                  <li>Choose <strong>Add to Home Screen</strong>.</li>
+                  <li>Tap <strong>Add</strong>.</li>
+                </ol>
+              </div>
+              <div className="rounded-xl bg-stone-50 p-3 text-sm text-stone-700">
+                <p className="mb-1 font-semibold">Android (Chrome)</p>
+                <ol className="list-decimal space-y-0.5 pl-4 text-xs text-stone-600">
+                  <li>Tap the ⋮ menu.</li>
+                  <li>Choose <strong>Install app</strong> (or Add to Home screen).</li>
+                  <li>Tap <strong>Install</strong>.</li>
+                </ol>
+              </div>
+            </div>
+            <p className="mt-3 text-xs text-stone-400">Works once the app is online at its own address (not on localhost). No internet? You&apos;ll see a friendly offline page instead of an error.</p>
+          </Card>
         </section>
       </div>
     </>

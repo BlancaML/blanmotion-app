@@ -1,26 +1,38 @@
-// Daily Habits & Routines ("/habits").
-// On phones the page is split into tabs (Today's Habits · All Habits · + New Habit);
+// Daily Habits & Routines ("/habits"), with monthly 📈 Insights (?m=YYYY-MM picks the month).
+// On phones the page is split into tabs (Today's Habits · All Habits · Insights · + New Habit);
 // on big screens everything shows side by side.
 
 import { AddHabitForm } from "@/components/AddHabitForm";
+import { HabitInsights } from "@/components/HabitInsights";
 import { HabitDayLegend, HabitRow } from "@/components/HabitRow";
 import { MobileSection, MobileSections } from "@/components/MobileSections";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
-import { formatLong, formatShort } from "@/lib/dates";
+import { formatLong, formatShort, parseMonthParam } from "@/lib/dates";
+import { habitInsights, monthRange } from "@/lib/insights";
 import { getHabitViews } from "@/lib/services/habits";
 import { getPointsSummary } from "@/lib/services/dashboard";
 
 export const metadata = { title: "Habits · Daily & Life Hub" };
 
-const LEGEND = "Green = done · grey = missed · outlined = not scheduled. Streaks skip unscheduled days.";
-
-export default async function HabitsPage() {
+export default async function HabitsPage({ searchParams }: PageProps<"/habits">) {
+  const { m } = await searchParams;
   const { user, store, today } = await getAppContext();
-  const [habits, points] = await Promise.all([
+  // The insights month can't be in the future.
+  const asked = parseMonthParam(typeof m === "string" ? m : undefined, today);
+  const askedKey = `${asked.year}-${String(asked.month).padStart(2, "0")}`;
+  const { year, month } = askedKey > today.slice(0, 7) ? parseMonthParam(undefined, today) : asked;
+  const range = monthRange(year, month);
+
+  const [habits, points, logs, favorites, wishlist] = await Promise.all([
     getHabitViews(store, user.id, today),
     getPointsSummary(store, user.id, today),
+    store.listHabitLogs(user.id, range),
+    store.listPlaces(user.id, { status: "favorite" }),
+    store.listPlaces(user.id, { status: "wishlist" }),
   ]);
+  const insights = habitInsights({ habits, logs, year, month, today });
+  const countries = new Set(favorites.map((p) => p.country?.toLowerCase()).filter(Boolean)).size;
   const due = habits.filter((h) => h.dueToday);
 
   return (
@@ -31,6 +43,7 @@ export default async function HabitsPage() {
         tabs={[
           { id: "today", label: "Today's Habits" },
           { id: "all", label: "All Habits" },
+          { id: "insights", label: "Insights" },
           { id: "new", label: "+ New Habit" },
         ]}
       >
@@ -61,7 +74,7 @@ export default async function HabitsPage() {
                   ))}
                 </ul>
               )}
-              <p className="mt-3 text-xs text-stone-400">{LEGEND}</p>
+              <p className="mt-3 text-xs text-stone-400">Streaks (⚡) count scheduled days in a row; days off never break them.</p>
             </Card>
           </MobileSection>
 
@@ -85,6 +98,20 @@ export default async function HabitsPage() {
                 </ul>
               )}
             </Card>
+          </MobileSection>
+
+          <MobileSection id="insights" className="lg:col-span-3">
+            <div id="insights" className="scroll-mt-20">
+              <Card title="Insights" icon="📈">
+                <HabitInsights
+                  insights={insights}
+                  year={year}
+                  month={month}
+                  isCurrentMonth={`${year}-${String(month).padStart(2, "0")}` === today.slice(0, 7)}
+                  places={{ favorites: favorites.length, countries, wishlist: wishlist.length }}
+                />
+              </Card>
+            </div>
           </MobileSection>
         </div>
       </MobileSections>

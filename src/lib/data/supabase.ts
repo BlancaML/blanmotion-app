@@ -30,6 +30,9 @@ import type {
   PlaceFilter,
   PlaceLocation,
   PlaceStatus,
+  NewTrip,
+  Trip,
+  TripItem,
   PlannerItem,
   PointsEntry,
   Quote,
@@ -39,6 +42,7 @@ import type {
   SettingsPatch,
   UserSettings,
 } from "./types";
+import { FeatureNotReadyError } from "./types";
 
 type Row = Record<string, unknown>;
 
@@ -187,6 +191,35 @@ export const isMissingColumn = (error: { message: string; code?: string } | null
   Boolean(error && error.message.includes(column) && (error.code === "PGRST204" || error.code === "42703" || /column/i.test(error.message)));
 
 export const isMissingBookingColumn = (error: { message: string; code?: string } | null) => isMissingColumn(error, "booking_status");
+
+/** PostgREST / Postgres says a table doesn't exist yet (e.g. trips before schema.sql is re-run). */
+export const isMissingTable = (error: { message: string; code?: string } | null) =>
+  Boolean(error && (error.code === "PGRST205" || error.code === "42P01" || /could not find the table|relation .* does not exist/i.test(error.message)));
+
+export const toTrip = (r: Row): Trip => ({
+  id: id(r.id),
+  userId: String(r.user_id),
+  name: String(r.name),
+  city: String(r.city),
+  country: str(r.country),
+  region: str(r.region),
+  startDate: String(r.start_date).slice(0, 10),
+  endDate: String(r.end_date).slice(0, 10),
+  notes: str(r.notes),
+  createdAt: String(r.created_at),
+});
+
+const tripRow = (t: NewTrip) => ({
+  name: t.name,
+  city: t.city,
+  country: t.country,
+  region: t.region,
+  start_date: t.startDate,
+  end_date: t.endDate,
+  notes: t.notes,
+});
+
+export const toTripItem = (r: Row): TripItem => ({ id: id(r.id), tripId: id(r.trip_id), text: String(r.text), packed: Boolean(r.packed) });
 
 /** The places.status column (Favourite Places vs Wishlist). */
 export const isMissingStatusColumn = (error: { message: string; code?: string } | null) => isMissingColumn(error, "status");
@@ -618,6 +651,56 @@ export class SupabaseStore implements DataStore {
   async getUserEmail(userId: string) {
     const data = this.check("load a profile", await this.db.from("profiles").select("email").eq("id", userId).maybeSingle()) as Row | null;
     return data ? str(data.email) : null;
+  }
+
+  // ---------- Trips ----------
+
+  /** Like check(), but a missing trips table (schema.sql not re-run yet) becomes a friendly FeatureNotReadyError. */
+  private checkTrips<T>(action: string, result: { data: T; error: { message: string; code?: string } | null }): T {
+    if (isMissingTable(result.error)) throw new FeatureNotReadyError("Trips");
+    return this.check(action, result);
+  }
+
+  async listTrips(userId: string) {
+    const rows = this.checkTrips("list trips", await this.db.from("trips").select("*").eq("user_id", userId).order("start_date").order("id")) as Row[];
+    return rows.map(toTrip);
+  }
+
+  async getTrip(userId: string, tripId: number) {
+    const data = this.checkTrips("load a trip", await this.db.from("trips").select("*").eq("user_id", userId).eq("id", tripId).maybeSingle());
+    return data ? toTrip(data as Row) : null;
+  }
+
+  async insertTrip(userId: string, t: NewTrip) {
+    return toTrip(this.checkTrips("save a trip", await this.db.from("trips").insert({ user_id: userId, ...tripRow(t) }).select().single()) as Row);
+  }
+
+  async updateTrip(userId: string, tripId: number, t: NewTrip) {
+    const data = this.checkTrips("update a trip", await this.db.from("trips").update(tripRow(t)).eq("user_id", userId).eq("id", tripId).select().maybeSingle());
+    return data ? toTrip(data as Row) : null;
+  }
+
+  async deleteTrip(userId: string, tripId: number) {
+    // The packing list goes with it (on delete cascade).
+    this.checkTrips("delete a trip", await this.db.from("trips").delete().eq("user_id", userId).eq("id", tripId));
+  }
+
+  async listTripItems(userId: string, tripId: number) {
+    const rows = this.checkTrips("load the packing list", await this.db.from("trip_items").select("*").eq("user_id", userId).eq("trip_id", tripId).order("id")) as Row[];
+    return rows.map(toTripItem);
+  }
+
+  async addTripItems(userId: string, tripId: number, texts: string[]) {
+    if (texts.length === 0) return;
+    this.checkTrips("add to the packing list", await this.db.from("trip_items").insert(texts.map((text) => ({ user_id: userId, trip_id: tripId, text }))));
+  }
+
+  async setTripItemPacked(userId: string, itemId: number, packed: boolean) {
+    this.checkTrips("update the packing list", await this.db.from("trip_items").update({ packed }).eq("user_id", userId).eq("id", itemId));
+  }
+
+  async deleteTripItem(userId: string, itemId: number) {
+    this.checkTrips("update the packing list", await this.db.from("trip_items").delete().eq("user_id", userId).eq("id", itemId));
   }
 
   // ---------- Fridge ----------

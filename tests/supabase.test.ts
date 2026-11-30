@@ -65,7 +65,7 @@ describe("supabase/schema.sql (real Postgres via PGlite)", () => {
     )).rows;
     expect(rows.map((r) => r.relname)).toEqual([
       "connected_calendars", "fridge_items", "google_tokens", "habit_logs", "habits", "places", "planner_items",
-      "points_ledger", "profiles", "quotes", "recommendations", "user_settings",
+      "points_ledger", "profiles", "quotes", "recommendations", "trip_items", "trips", "user_settings",
     ]);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });
@@ -103,6 +103,17 @@ describe("supabase/schema.sql (real Postgres via PGlite)", () => {
     const [alicesHabit] = await as<{ id: number }>(ALICE, "insert into public.habits (name) values ('Read') returning id");
     await as(ALICE, `insert into public.habit_logs (habit_id, date) values (${alicesHabit.id}, '2026-11-29')`);
     await expect(as(BOB, `insert into public.habit_logs (habit_id, date) values (${alicesHabit.id}, '2026-11-30')`)).rejects.toThrow(/does not belong/);
+  });
+
+  it("trips: only yours are visible, packing items can only go on your own trip, and they go when the trip goes", async () => {
+    const [trip] = await as<{ id: number }>(ALICE, "insert into public.trips (name, city, country, start_date, end_date) values ('Edinburgh trip', 'Edinburgh', 'United Kingdom', '2027-01-22', '2027-01-24') returning id");
+    await as(ALICE, `insert into public.trip_items (trip_id, text) values (${trip.id}, 'Umbrella')`);
+    expect(await as(BOB, "select * from public.trips")).toEqual([]);
+    expect(await as(BOB, "select * from public.trip_items")).toEqual([]);
+    await expect(as(BOB, `insert into public.trip_items (trip_id, text) values (${trip.id}, 'Sneaky')`)).rejects.toThrow(/does not belong/);
+    await expect(as(ALICE, "insert into public.trips (name, city, start_date, end_date) values ('Backwards', 'Rome', '2027-02-10', '2027-02-01')")).rejects.toThrow(/check/);
+    await as(ALICE, `delete from public.trips where id = ${trip.id}`);
+    expect(await as(ALICE, "select * from public.trip_items")).toEqual([]);
   });
 
   it("stores a synced event only once per person, and quotes are readable by everyone signed in", async () => {

@@ -33,6 +33,9 @@ import type {
   PlaceFilter,
   PlaceLocation,
   PlaceStatus,
+  NewTrip,
+  Trip,
+  TripItem,
   PointsEntry,
   Quote,
   Recommendation,
@@ -127,6 +130,31 @@ CREATE TABLE IF NOT EXISTS fridge_items (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (user_id, name COLLATE NOCASE)
 );
+
+CREATE TABLE IF NOT EXISTS trips (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  city       TEXT NOT NULL,
+  country    TEXT,
+  region     TEXT,
+  start_date TEXT NOT NULL,
+  end_date   TEXT NOT NULL,
+  notes      TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  CHECK (end_date >= start_date)
+);
+
+CREATE TABLE IF NOT EXISTS trip_items (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  trip_id INTEGER NOT NULL REFERENCES trips (id) ON DELETE CASCADE,
+  text    TEXT NOT NULL,
+  packed  INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_trips_user_start ON trips (user_id, start_date);
+CREATE INDEX IF NOT EXISTS idx_trip_items_trip ON trip_items (trip_id);
 
 CREATE TABLE IF NOT EXISTS points_ledger (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,6 +327,21 @@ const toPlace = (r: Row): SavedPlace => ({
   status: r.status === "wishlist" ? "wishlist" : "favorite",
   createdAt: r.created_at as string,
 });
+
+const toTrip = (r: Row): Trip => ({
+  id: r.id as number,
+  userId: r.user_id as string,
+  name: r.name as string,
+  city: r.city as string,
+  country: (r.country as string | null) ?? null,
+  region: (r.region as string | null) ?? null,
+  startDate: r.start_date as ISODate,
+  endDate: r.end_date as ISODate,
+  notes: (r.notes as string | null) ?? null,
+  createdAt: r.created_at as string,
+});
+
+const toTripItem = (r: Row): TripItem => ({ id: r.id as number, tripId: r.trip_id as number, text: r.text as string, packed: Boolean(r.packed) });
 
 const placeValues = (p: NewSavedPlace) =>
   [
@@ -845,6 +888,58 @@ export class SqliteStore implements DataStore {
 
   async getUserEmail(userId: string) {
     return userId.includes("@") ? userId : null;
+  }
+
+  // ---------- Trips ----------
+
+  async listTrips(userId: string) {
+    return (this.db.prepare("SELECT * FROM trips WHERE user_id = ? ORDER BY start_date, id").all(userId) as Row[]).map(toTrip);
+  }
+
+  async getTrip(userId: string, id: number) {
+    const row = this.db.prepare("SELECT * FROM trips WHERE user_id = ? AND id = ?").get(userId, id) as Row | undefined;
+    return row ? toTrip(row) : null;
+  }
+
+  async insertTrip(userId: string, t: NewTrip) {
+    const info = this.db
+      .prepare("INSERT INTO trips (user_id, name, city, country, region, start_date, end_date, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(userId, t.name, t.city, t.country, t.region, t.startDate, t.endDate, t.notes);
+    return (await this.getTrip(userId, Number(info.lastInsertRowid)))!;
+  }
+
+  async updateTrip(userId: string, id: number, t: NewTrip) {
+    this.db
+      .prepare("UPDATE trips SET name = ?, city = ?, country = ?, region = ?, start_date = ?, end_date = ?, notes = ? WHERE user_id = ? AND id = ?")
+      .run(t.name, t.city, t.country, t.region, t.startDate, t.endDate, t.notes, userId, id);
+    return this.getTrip(userId, id);
+  }
+
+  async deleteTrip(userId: string, id: number) {
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM trip_items WHERE user_id = ? AND trip_id = ?").run(userId, id);
+      this.db.prepare("DELETE FROM trips WHERE user_id = ? AND id = ?").run(userId, id);
+    })();
+  }
+
+  async listTripItems(userId: string, tripId: number) {
+    return (this.db.prepare("SELECT * FROM trip_items WHERE user_id = ? AND trip_id = ? ORDER BY id").all(userId, tripId) as Row[]).map(toTripItem);
+  }
+
+  async addTripItems(userId: string, tripId: number, texts: string[]) {
+    if (!(await this.getTrip(userId, tripId))) throw new Error("Trip not found");
+    const insert = this.db.prepare("INSERT INTO trip_items (user_id, trip_id, text) VALUES (?, ?, ?)");
+    this.db.transaction(() => {
+      for (const text of texts) insert.run(userId, tripId, text);
+    })();
+  }
+
+  async setTripItemPacked(userId: string, itemId: number, packed: boolean) {
+    this.db.prepare("UPDATE trip_items SET packed = ? WHERE user_id = ? AND id = ?").run(packed ? 1 : 0, userId, itemId);
+  }
+
+  async deleteTripItem(userId: string, itemId: number) {
+    this.db.prepare("DELETE FROM trip_items WHERE user_id = ? AND id = ?").run(userId, itemId);
   }
 
   // ---------- Fridge ----------
