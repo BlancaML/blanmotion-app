@@ -134,7 +134,7 @@ export function FridgePanel({ fridge, today, provider }: { fridge: string[]; tod
             <p className="text-xs text-stone-500">3–4 simple recipes using some of what you picked (even just one ingredient) plus olive oil, salt and pepper. Uses your chosen AI, or quick built-in ideas.</p>
           </div>
           <form action={(form) => suggest(withKey(form))}>
-            <SubmitButton pendingLabel="Cooking up ideas… (about 15 s)" className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">
+            <SubmitButton pendingLabel="Cooking up ideas… (about 15 s)" className="rounded-xl bg-terracotta-600 px-4 py-2 text-sm font-semibold text-white hover:bg-terracotta-700">
               Suggest Recipes from My Fridge
             </SubmitButton>
           </form>

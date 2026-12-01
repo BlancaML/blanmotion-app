@@ -5,6 +5,18 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Terracotta: the warm accent for special actions (finding a table, AI ideas, the Wishlist).
+   Use it like any Tailwind colour: bg-terracotta-600, text-terracotta-700, ring-terracotta-200… */
+@theme {
+  --color-terracotta-50: #fbeee8;
+  --color-terracotta-100: #f6d7ca;
+  --color-terracotta-200: #efb59f;
+  --color-terracotta-300: #e79274;
+  --color-terracotta-600: #b4492a;
+  --color-terracotta-700: #96391d;
+  --color-terracotta-800: #712b13;
+}
+
 :root {
   color-scheme: light;
 }

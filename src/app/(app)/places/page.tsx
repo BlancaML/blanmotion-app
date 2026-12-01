@@ -207,7 +207,7 @@ export default async function PlacesPage({ searchParams }: PageProps<"/places">)
                       <SubmitButton name="status" value="favorite" pendingLabel="Saving…" className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-700">
                         ❤️ Save
                       </SubmitButton>
-                      <SubmitButton name="status" value="wishlist" pendingLabel="Saving…" className="rounded-lg bg-violet-50 px-2.5 py-1 text-xs font-semibold text-violet-700 ring-1 ring-violet-200 hover:bg-violet-100">
+                      <SubmitButton name="status" value="wishlist" pendingLabel="Saving…" className="rounded-lg bg-terracotta-50 px-2.5 py-1 text-xs font-semibold text-terracotta-700 ring-1 ring-terracotta-200 hover:bg-terracotta-100">
                         ✨ Wishlist
                       </SubmitButton>
                     </form>
@@ -285,7 +285,7 @@ function PlaceCard({ place: p }: { place: SavedPlace }) {
         {p.category === "restaurant" && (
           <Link
             href={`/planner?ask=${encodeURIComponent(ask)}#concierge`}
-            className="rounded-md px-2 py-1 font-medium text-violet-700 hover:bg-violet-50"
+            className="rounded-md px-2 py-1 font-medium text-terracotta-700 hover:bg-terracotta-50"
           >
             🤖 Reserve…
           </Link>
@@ -313,7 +313,7 @@ function StatusToggle({ place: p }: { place: SavedPlace }) {
     return (
       <form action={setPlaceStatusAction} className="mt-2">
         <input type="hidden" name="id" value={p.id} />
-        <SubmitButton name="status" value="wishlist" pendingLabel="Moving…" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-violet-700 ring-1 ring-violet-200 hover:bg-violet-50">
+        <SubmitButton name="status" value="wishlist" pendingLabel="Moving…" className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-terracotta-700 ring-1 ring-terracotta-200 hover:bg-terracotta-50">
           ✨ Move to Wishlist
         </SubmitButton>
       </form>

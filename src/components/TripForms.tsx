@@ -264,7 +264,7 @@ export function PackingSuggest({ tripId, kinds, weather, provider }: { tripId: n
           ✨ Suggest items
         </SubmitButton>
         {hasAi && (
-          <SubmitButton name="useAi" value="1" pendingLabel="Asking the AI… (about 15 s)" className="rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-violet-700">
+          <SubmitButton name="useAi" value="1" pendingLabel="Asking the AI… (about 15 s)" className="rounded-lg bg-terracotta-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-terracotta-700">
             🤖 + Ideas for this place
           </SubmitButton>
         )}

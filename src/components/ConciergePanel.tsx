@@ -88,7 +88,7 @@ export function ConciergePanel({
         </div>
         <SubmitButton
           pendingLabel="Finding tables…"
-          className="w-full rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700"
+          className="w-full rounded-xl bg-terracotta-600 px-4 py-2 text-sm font-semibold text-white hover:bg-terracotta-700"
         >
           Find table
         </SubmitButton>
@@ -407,7 +407,7 @@ function OnlineBooking({
               aria-checked={slot === t}
               onClick={() => setSlot(t)}
               className={`rounded-lg border px-2.5 py-1 text-sm font-medium tabular-nums ${
-                slot === t ? "border-violet-600 bg-violet-600 text-white" : "border-stone-200 bg-white text-stone-700 hover:border-violet-300"
+                slot === t ? "border-terracotta-600 bg-terracotta-600 text-white" : "border-stone-200 bg-white text-stone-700 hover:border-terracotta-300"
               }`}
             >
               {t}

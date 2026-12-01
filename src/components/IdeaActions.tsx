@@ -51,12 +51,12 @@ export function IdeaActions({
           (location ? (
             <form action={wish}>
               <input type="hidden" name="id" value={id} />
-              <SubmitButton pendingLabel="Saving…" className={`${button} bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100`}>
+              <SubmitButton pendingLabel="Saving…" className={`${button} bg-terracotta-50 text-terracotta-700 ring-terracotta-200 hover:bg-terracotta-100`}>
                 ✨ Save to Wishlist
               </SubmitButton>
             </form>
           ) : (
-            <button type="button" aria-expanded={wishOpen} onClick={() => toggle("wish")} className={`${button} bg-violet-50 text-violet-700 ring-violet-200 hover:bg-violet-100`}>
+            <button type="button" aria-expanded={wishOpen} onClick={() => toggle("wish")} className={`${button} bg-terracotta-50 text-terracotta-700 ring-terracotta-200 hover:bg-terracotta-100`}>
               ✨ Save to Wishlist
             </button>
           ))}
@@ -78,7 +78,7 @@ export function IdeaActions({
             <input name="city" required placeholder="City or area" aria-label="City" className="field !py-1 text-xs" />
             <input name="country" required placeholder="Country" aria-label="Country" className="field !py-1 text-xs" />
           </div>
-          <SubmitButton pendingLabel="Saving…" className="rounded-lg bg-violet-600 px-3 py-1 text-xs font-semibold text-white hover:bg-violet-700">
+          <SubmitButton pendingLabel="Saving…" className="rounded-lg bg-terracotta-600 px-3 py-1 text-xs font-semibold text-white hover:bg-terracotta-700">
             Save to Wishlist
           </SubmitButton>
         </form>
