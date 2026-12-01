@@ -1,7 +1,8 @@
 // The AI restaurant concierge (lunch or dinner): availability first.
 //
 // 1) You describe the dinner ("2 people in Barcelona Friday at 21:00", or a specific restaurant).
-// 2) It finds 2–3 options (your saved places first) and checks which tables are free around that time.
+// 2) It finds 5 options: your matching saved places first, then Gemini's picks and Google's best-rated results
+//    for any city, and suggests times to try (live availability isn't connected).
 // 3) You pick a time, book it yourself on the restaurant's platform (TheFork, Google…), then press
 //    "Mark as Booked → Add to Planner". Only restaurants with no online booking get an email / phone fallback.
 //
@@ -17,7 +18,7 @@ import { BOOKING_PLATFORMS, isPriceRange, bookingLinkFor, buildReservationEmail,
 import { addDays, formatShort, isValidISODate, weekdayOf, type ISODate } from "../dates";
 import type { BookingPlatform, DataStore, LlmProviderId, NewPlannerItem, PlannerItem, PriceRange, SavedPlace } from "../data/types";
 import { detectCuisine, getCuisine, matchesCuisine } from "../cuisines";
-import { KNOWN_CITY_NAMES, KNOWN_COUNTRIES, guessLocation } from "../geo";
+import { KNOWN_CITY_NAMES, KNOWN_COUNTRIES, guessLocation, isInCity, sameCity } from "../geo";
 import { DemoBookingProvider } from "../integrations/booking/demo";
 import type { BookingProvider } from "../integrations/booking/types";
 import { LlmError, describeLlmError, type LlmClient } from "../integrations/llm/types";
@@ -185,6 +186,31 @@ function parseRestaurantName(raw: string, notNames: Set<string>): string | null 
   return null;
 }
 
+// Words that end a place name after "in": "dinner in atlanta FOR 10 next friday".
+const AFTER_CITY = new Set([
+  "for", "on", "at", "around", "about", "with", "near", "by", "this", "next", "tomorrow", "today", "tonight", "and", "to",
+  "the", "a", "an", "my", "our", "evening", "morning", "afternoon", "night", "lunch", "dinner", "brunch", "please",
+]);
+
+/**
+ * A city we don't know yet, from "… in Atlanta …" (any capitalisation). Up to three words ("in Salt Lake City"),
+ * stopping at words like "for", "on", a number or a weekday. Null if nothing looks like a place.
+ */
+export function cityAfterIn(raw: string, notNames: Set<string>): string | null {
+  for (const match of raw.matchAll(/\bin\s+([^\s,.;:!?]+(?:\s+[^\s,.;:!?]+){0,3})/giu)) {
+    const words: string[] = [];
+    for (const word of match[1].split(/\s+/)) {
+      const w = normalise(word);
+      if (!/^\p{L}[\p{L}'’-]*$/u.test(word) || AFTER_CITY.has(w) || notNames.has(w) || w in NUMBER_WORDS || STOP_WORDS.has(w)) break;
+      words.push(word);
+      if (words.length === 3) break;
+    }
+    const name = words.join(" ");
+    if (name.length >= 3 && !detectCuisine(name)) return name.replace(/(^|[\s-])(\p{Ll})/gu, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+  }
+  return null;
+}
+
 export function parseReservationRequest(
   raw: string,
   today: ISODate,
@@ -192,8 +218,8 @@ export function parseReservationRequest(
   knownCountries: string[] = [],
 ): ParsedRequest {
   const text = normalise(raw);
-  const city = findMentioned(text, knownCities);
-  const country = city ? null : findMentioned(text, knownCountries);
+  const knownCity = findMentioned(text, knownCities);
+  const country = knownCity ? null : findMentioned(text, knownCountries);
   const notNames = new Set([
     ...knownCities.map(normalise),
     ...knownCountries.map(normalise),
@@ -202,7 +228,9 @@ export function parseReservationRequest(
     ...MONTH_WORDS,
     "i", "we", "me", "us", "today", "tonight", "tomorrow", "this", "next",
   ]);
-  const cityWords = new Set([...knownCities, ...knownCountries].flatMap((c) => normalise(c).split(/\s+/)));
+  // A city we don't know yet ("in Atlanta"), unless a country was named instead.
+  const city = knownCity ?? (country ? null : cityAfterIn(raw, notNames));
+  const cityWords = new Set([...knownCities, ...knownCountries, ...(city ? [city] : [])].flatMap((c) => normalise(c).split(/\s+/)));
   const keywords = [
     ...new Set(
       text
@@ -268,11 +296,42 @@ const DINING = new Set(["restaurant"]);
 const placeServes = (p: { name: string; notes?: string | null; description?: string | null }, cuisine: string) =>
   matchesCuisine(`${p.name} ${p.notes ?? ""} ${p.description ?? ""}`, cuisine);
 
+/** New places (not saved by you) must have at least this Google rating. */
+export const MIN_PUBLIC_RATING = 4;
+
+/** Google types that say "restaurant" without naming a cuisine (a Japanese place may be filed like this). */
+const GENERIC_RESTAURANT = /^(restaurant|fine dining restaurant|food|bar and grill)$/i;
+
+/** "Not a Japanese restaurant." → the AI itself says it doesn't fit. */
+export function reasonDeniesCuisine(reason: string, cuisineId: string) {
+  const c = getCuisine(cuisineId);
+  if (!c) return false;
+  return new RegExp(`\\b(not|no|isn't|isnt|without|doesn't|doesnt)\\b[^.]{0,40}\\b(${[c.label, ...c.terms].map((t) => t.toLowerCase()).join("|")})`, "i").test(reason);
+}
+
+/**
+ * Is a new place good enough to show?
+ *  • rated ≥ 4★ on Google (when the search is Google, which gives real ratings), and
+ *  • if you asked for a cuisine: Google files it under that cuisine, or under plain "restaurant" when
+ *    something else (its name, or the AI's reason) says it serves it. Never another cuisine or a sandwich shop.
+ */
+export function goodNewPlace(
+  s: Pick<PlaceSuggestion, "name" | "description" | "publicRating">,
+  cuisineId: string | null,
+  opts: { checkRating: boolean; supportedBy?: string },
+): boolean {
+  if (opts.checkRating && (s.publicRating === null || s.publicRating < MIN_PUBLIC_RATING)) return false;
+  if (!cuisineId) return true;
+  if (placeServes(s, cuisineId)) return true;
+  const generic = !s.description || GENERIC_RESTAURANT.test(s.description.trim());
+  return generic && Boolean(opts.supportedBy) && matchesCuisine(opts.supportedBy!, cuisineId) && !reasonDeniesCuisine(opts.supportedBy!, cuisineId);
+}
+
 export function rankRestaurants(places: SavedPlace[], parsed: ParsedRequest, recentDinnerTitles: string[] = []) {
   const recent = new Set(recentDinnerTitles.map(normalise));
   return places
     .filter((p) => DINING.has(p.category))
-    .filter((p) => !parsed.city || normalise(p.city) === normalise(parsed.city))
+    .filter((p) => !parsed.city || sameCity(p.city, parsed.city))
     .filter((p) => !parsed.country || normalise(p.country ?? "") === normalise(parsed.country))
     // Asked for a cuisine? Then only places that serve it (from the name or your notes).
     .filter((p) => !parsed.cuisine || placeServes(p, parsed.cuisine))
@@ -311,6 +370,8 @@ export type ReservationOption = {
   preferredSlot: string | null; // the free time closest to what you asked for
   hiddenSlots: string[]; // free at the restaurant, but they clash with your planner
   booking: { url: string; direct: boolean }; // where "Book selected slot" goes
+  website: string | null;
+  reservable: boolean | null; // Google: takes reservations ("Reserve a table" on its Maps page)
   phone: string | null;
   email: string | null;
   requestTime: string; // the time used in the email / phone request
@@ -351,14 +412,15 @@ export function chooseReservationDate(parsed: ISODate | null, ai: ISODate | null
   return today;
 }
 export const DEFAULT_PARTY = 2;
-export const MAX_OPTIONS = 3;
+/** The concierge always aims for this many options: your saved places first, then new ones from Gemini and Google. */
+export const MAX_OPTIONS = 5;
 
 export const AI_SCHEMA = {
   type: "object",
   properties: {
     choices: {
       type: "array",
-      description: "up to 3 restaurants from the list, best first",
+      description: "up to 5 restaurants from the list, best first",
       items: {
         type: "object",
         properties: {
@@ -372,13 +434,14 @@ export const AI_SCHEMA = {
     date: { type: "string", description: "reservation date as YYYY-MM-DD" },
     time: { type: "string", description: "reservation time as HH:MM, 24-hour clock" },
     partySize: { type: "integer", description: "number of people" },
+    city: { type: "string", description: "the city where they want to eat, in English (e.g. Atlanta), or an empty string" },
     restaurantName: {
       type: "string",
       description: "a specific restaurant the person named (even if it isn't in the list), or an empty string",
     },
     suggestions: {
       type: "array",
-      description: "up to 3 real restaurants NOT in the list that match the city and cuisine, best first",
+      description: "5 real, well-reviewed restaurants NOT in the list that match the city and cuisine, best first",
       items: {
         type: "object",
         properties: {
@@ -392,15 +455,25 @@ export const AI_SCHEMA = {
       },
     },
   },
-  required: ["choices", "date", "time", "partySize", "restaurantName", "suggestions"],
+  required: ["choices", "date", "time", "partySize", "city", "restaurantName", "suggestions"],
   additionalProperties: false,
 } as const;
+
+/**
+ * Only the saved restaurants that matter for this request go to the AI (shorter prompt = faster answer):
+ * the ones in the city or country you named, otherwise your 40 best-rated.
+ */
+export function placesForAi(places: SavedPlace[], parsed: Pick<ParsedRequest, "city" | "country">): SavedPlace[] {
+  if (parsed.city) return places.filter((p) => sameCity(p.city, parsed.city));
+  if (parsed.country) return places.filter((p) => p.country && normalise(p.country) === normalise(parsed.country!));
+  return [...places].sort((a, b) => b.rating - a.rating).slice(0, 40);
+}
 
 function buildAiPrompt(request: string, today: ISODate, places: SavedPlace[]) {
   const system = [
     "You help a person find a restaurant table for lunch or dinner.",
-    "choices: pick up to 3 of their OWN saved restaurants (listed below) by id, best first. Only pick a saved restaurant if it is in the requested city or country AND matches the requested cuisine or vibe (e.g. a tapas bar is NOT a match for \"japanese\"). If none match, return an empty list. Among matches, prefer higher personal ratings.",
-    "suggestions: if a city is given, add up to 3 real, well-known restaurants in that city that match the cuisine or vibe and are not in their list. Only name places you are confident exist and are open; never invent names. Leave empty if unsure.",
+    "choices: pick up to 5 of their OWN saved restaurants (listed below) by id, best first. Only pick a saved restaurant if it is in the requested city or country AND matches the requested cuisine or vibe (e.g. a tapas bar is NOT a match for \"japanese\"). If none match, return an empty list. Among matches, prefer higher personal ratings.",
+    "suggestions: if a city or area is given, add up to 5 real restaurants there that are rated at least 4 stars on Google and clearly serve the requested cuisine (e.g. for \"japanese\": sushi, ramen, izakaya… never a sandwich chain or fast food). They must also fit the vibe, budget and group size, and not be in their list. Only name places you are confident exist and are open; never invent names. Fewer is better than a wrong one.",
     "If they name a specific restaurant, put its exact name in restaurantName (and include it in choices if it is in the list).",
     `Today is ${today}, a ${WEEKDAYS[weekdayOf(today)]}. Resolve relative dates such as "this Friday" against today.`,
     `If the request gives no date use ${today}; no time, use ${DEFAULT_LUNCH_TIME} for lunch or ${DEFAULT_TIME} otherwise; no party size, use ${DEFAULT_PARTY}.`,
@@ -419,6 +492,7 @@ type AiChoice = {
   date: ISODate | null;
   time: string | null;
   partySize: number | null;
+  city: string | null;
   restaurantName: string | null;
 };
 
@@ -449,7 +523,8 @@ export function validateAiChoice(raw: unknown, places: SavedPlace[]): AiChoice |
   const time = typeof r.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? r.time : null;
   const size = Number(r.partySize);
   const partySize = Number.isInteger(size) && size >= 1 && size <= 20 ? size : null;
-  return { picks, suggestions, date, time, partySize, restaurantName };
+  const city = typeof r.city === "string" && /\p{L}/u.test(r.city) ? r.city.replace(/\s+/g, " ").trim().slice(0, 60) : null;
+  return { picks, suggestions, date, time, partySize, city, restaurantName };
 }
 
 /** "brasa del born" matches "Brasa del Born" and "Brasa"; very short names must match exactly. */
@@ -502,16 +577,16 @@ function savedReasons(r: ReturnType<typeof rankRestaurants>[number], all: SavedP
 }
 
 const suggestionReasons = (s: PlaceSuggestion) => [
-  [s.description, s.address].filter(Boolean).join(" · ") || "Recommended restaurant",
+  [s.description ? s.description.charAt(0).toUpperCase() + s.description.slice(1) : null, s.address].filter(Boolean).join(" · ") || "Recommended restaurant",
   `Not in your saved places yet${s.publicRating ? ` · ${s.publicRating}★ on Google` : ""}.`,
 ];
 
 /** A short, friendly message for when a real AI fails. Never shows status codes or keys. */
 function friendlyAiFailure(label: string, error: unknown) {
   const kind = error instanceof LlmError ? error.kind : "network";
-  if (kind === "auth") return `${label} didn't accept the API key (check it in Settings), so here are Demo AI's picks.`;
-  if (kind === "rate_limit") return `${label} is busy right now, so here are Demo AI's picks. Try again in a minute.`;
-  return `${label} couldn't answer just now, so here are Demo AI's picks.`;
+  if (kind === "auth") return `${label} didn't accept the API key (check it in Settings), so here are picks from your saved places.`;
+  if (kind === "rate_limit") return `${label} is busy right now, so here are picks from your saved places. Try again in a minute.`;
+  return `${label} couldn't answer just now, so here are picks from your saved places.`;
 }
 
 const toMinutesSafe = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
@@ -544,7 +619,6 @@ export async function findReservationOptions(
   const parsed = parseReservationRequest(text, today, cities, countries);
   const recentDinners = await store.listPlannerItems(userId, { from: addDays(today, -30), to: today, category: "dinner" });
   const recentTitles = recentDinners.map((i) => i.title);
-  const ranked = rankRestaurants(restaurants, parsed, recentTitles);
 
   // Start with the Demo AI reading of the request…
   let date = parsed.date ?? today;
@@ -558,11 +632,11 @@ export async function findReservationOptions(
   // …then let a real AI improve it, if one is configured.
   if (opts.llm) {
     try {
-      const { system, prompt } = buildAiPrompt(text, today, restaurants);
+      const { system, prompt } = buildAiPrompt(text, today, placesForAi(restaurants, parsed));
       const raw = await opts.llm.generateJson({ system, prompt, schema: AI_SCHEMA, schemaName: "reservation_options" });
       const choice = validateAiChoice(raw, restaurants);
       if (!choice) {
-        notices.push(`${opts.llm.label}'s answer couldn't be used, so here are Demo AI's picks.`);
+        notices.push(`${opts.llm.label}'s answer couldn't be used, so here are picks from your saved places.`);
       } else {
         aiPicks = choice.picks;
         aiSuggestions = choice.suggestions;
@@ -570,6 +644,8 @@ export async function findReservationOptions(
         time = choice.time ?? time;
         partySize = choice.partySize ?? partySize;
         restaurantName = choice.restaurantName ?? restaurantName;
+        // Gemini knows every city; we only know some. Use its reading when we found none.
+        if (!parsed.city && !parsed.country && choice.city) parsed.city = choice.city;
         engine = opts.engine ?? opts.llm.id;
       }
     } catch (error) {
@@ -579,9 +655,10 @@ export async function findReservationOptions(
     }
   } else if (opts.engine && opts.engine !== "demo") {
     const label = { claude: "Claude", openai: "OpenAI", gemini: "Gemini" }[opts.engine];
-    notices.push(`${label} needs an API key (add one in Settings), so here are Demo AI's picks.`);
+    notices.push(`${label} needs an API key (add one in Settings), so here are picks from your saved places.`);
   }
   const cuisine = getCuisine(parsed.cuisine);
+  const ranked = rankRestaurants(restaurants, parsed, recentTitles);
 
   // Collect candidates in priority order (no duplicates).
   const candidates: Candidate[] = [];
@@ -620,21 +697,39 @@ export async function findReservationOptions(
   for (const pick of aiPicks) {
     const place = restaurants.find((p) => p.id === pick.placeId)!;
     // Double-check: a saved place only counts if it's in the right city and serves what you asked for.
-    if (parsed.city && normalise(place.city) !== normalise(parsed.city)) continue;
+    if (parsed.city && !sameCity(place.city, parsed.city)) continue;
     if (parsed.cuisine && !placeServes(place, parsed.cuisine)) continue;
     add(fromSaved(place, [pick.reason || `${stars(place.rating)} rated by you.`]));
   }
-  // The AI's own recommendations (not in your saved places). Looked up in place search when possible.
-  if (parsed.city && opts.llm) {
-    for (const s of aiSuggestions) {
-      if (candidates.length >= MAX_OPTIONS) break;
-      const found = (await safeSearch(placesProvider, s.name, searchCity, notices)).find((f) => sameRestaurant(f.name, s.name));
-      const location = guessLocation(parsed.city);
+  // 3) Your other saved restaurants that fit (right city / country, right cuisine), best first.
+  for (const r of ranked) {
+    if (candidates.length >= MAX_OPTIONS) break;
+    add(fromSaved(r.place, savedReasons(r, restaurants)));
+  }
+
+  const where = parsed.city ?? parsed.country ?? undefined;
+  // Google gives real ratings; the offline catalogue has none (it never makes them up), so the 4★ rule needs Google.
+  const checkRating = placesProvider.id === "google";
+  /** A new place must really be in the city (or country) you asked for. */
+  const inRequestedPlace = (s: Pick<PlaceSuggestion, "city" | "address" | "country">) =>
+    parsed.city ? isInCity(s, parsed.city) : parsed.country ? normalise(s.country ?? "") === normalise(parsed.country) : true;
+  // 4) Gemini's own recommendations, each looked up on Google (all at once) for real ratings, address and links.
+  if (where && opts.llm && aiSuggestions.length && candidates.length < MAX_OPTIONS) {
+    const lookups = await Promise.all(aiSuggestions.map((s) => safeSearch(placesProvider, s.name, where, notices)));
+    aiSuggestions.forEach((s, i) => {
+      if (candidates.length >= MAX_OPTIONS) return;
+      if (parsed.cuisine && reasonDeniesCuisine(s.reason, parsed.cuisine)) return;
+      // Same name AND in the place you asked for ("Otoro" in Miami Beach is not "Otoro" in Atlanta).
+      const found = lookups[i].find((f) => sameRestaurant(f.name, s.name) && inRequestedPlace(f));
+      // With real Google search, a pick only counts if Google knows it, it's ≥4★ and it serves what you asked for.
+      if (checkRating && !found) return;
+      if (found && !goodNewPlace(found, parsed.cuisine, { checkRating, supportedBy: `${s.name} ${s.reason}` })) return;
+      const location = parsed.city ? guessLocation(parsed.city) : null;
       const suggestion: PlaceSuggestion = found ?? {
         name: s.name,
         region: location?.region ?? null,
-        country: location?.country ?? null,
-        city: parsed.city,
+        country: location?.country ?? parsed.country ?? null,
+        city: parsed.city ?? where,
         category: "restaurant",
         description: cuisine?.label ?? null,
         address: null,
@@ -649,34 +744,32 @@ export async function findReservationOptions(
         email: null,
       };
       add({
-        ...fromSuggestion(suggestion, [s.reason || `Recommended by ${opts.llm.label}.`, `Recommended by ${opts.llm.label} · check the details on Maps.`]),
-        estimate: { priceRange: s.priceRange, rating: s.rating, source: opts.llm.label },
+        ...fromSuggestion(suggestion, [s.reason || `Recommended by ${opts.llm!.label}.`, `Recommended by ${opts.llm!.label} · check the details on Maps.`]),
+        estimate: found ? undefined : { priceRange: s.priceRange, rating: s.rating, source: opts.llm!.label },
       });
-    }
-  }
-  for (const r of ranked) {
-    if (candidates.length >= MAX_OPTIONS) break;
-    add(fromSaved(r.place, savedReasons(r, restaurants)));
+    });
   }
 
-  // 4) Not enough? Top up with suggestions from place search for that city.
-  //    For a cuisine, only places that serve it; never unrelated ones.
-  if (candidates.length < MAX_OPTIONS && parsed.city) {
-    const query = cuisine ? cuisine.terms.join(" ") : parsed.keywords.join(" ") || "restaurant dinner";
-    let suggestions = await safeSearch(placesProvider, query, searchCity, notices);
-    if (!cuisine && suggestions.filter((s) => s.category === "restaurant").length === 0 && query !== "restaurant dinner") {
-      suggestions = await safeSearch(placesProvider, "restaurant dinner", searchCity, notices);
+  // 5) Still fewer than 5? The best-rated matches from Google for what you asked (e.g. "japanese restaurant in Atlanta").
+  if (candidates.length < MAX_OPTIONS && where) {
+    const query = cuisine ? `${cuisine.terms[0]} restaurant` : parsed.keywords.join(" ") || "restaurant";
+    let suggestions = await safeSearch(placesProvider, query, where, notices);
+    if (!cuisine && suggestions.filter((s) => DINING.has(s.category)).length === 0 && query !== "restaurant") {
+      suggestions = await safeSearch(placesProvider, "restaurant", where, notices);
     }
-    for (const s of suggestions.filter((s) => s.category === "restaurant")) {
+    const quality = (s: PlaceSuggestion) => (s.publicRating ?? 3.5) + Math.min(Math.log10((s.reviewCount ?? 0) + 1), 4) * 0.15;
+    const good = suggestions
+      .filter((s) => DINING.has(s.category) && inRequestedPlace(s) && !allPlaces.some((p) => sameRestaurant(p.name, s.name)))
+      // ≥4★, and the cuisine you asked for (a plain "restaurant" found by a Japanese search is fine; a sandwich shop isn't).
+      .filter((s) => goodNewPlace(s, cuisine?.id ?? null, { checkRating, supportedBy: cuisine ? `${s.name} ${query}` : undefined }))
+      .sort((a, b) => quality(b) - quality(a));
+    for (const s of good) {
       if (candidates.length >= MAX_OPTIONS) break;
-      if (allPlaces.some((p) => sameRestaurant(p.name, s.name))) continue;
-      if (cuisine && !placeServes(s, cuisine.id)) continue;
       add(fromSuggestion(s, suggestionReasons(s)));
     }
   }
 
   if (candidates.length === 0) {
-    const where = parsed.city ?? parsed.country;
     const what = cuisine ? `${cuisine.label} restaurants` : "restaurants";
     return {
       ok: false,
@@ -741,7 +834,7 @@ export async function findReservationOptions(
           : null,
       mapsLink,
       platform,
-      platformLabel: availability.online || platform === "phone" ? getBookingPlatform(platform).label : "Booking not listed",
+      platformLabel: availability.online || platform === "phone" ? getBookingPlatform(platform).label : "How to book: not saved",
       online: availability.online,
       slots,
       preferredSlot: nearest(slots, time),
@@ -749,6 +842,8 @@ export async function findReservationOptions(
       booking: bookingLinkFor({ name: c.name, city: c.city, mapsLink, bookingPlatform: platform, bookingUrl: info?.bookingUrl ?? null }),
       phone: info?.phone ?? null,
       email,
+      website: c.suggestion?.website ?? null,
+      reservable: c.suggestion?.reservable ?? null,
       requestTime: freeRequestTime,
       // The email / phone fallback is ONLY for restaurants without online booking.
       emailDraft: availability.online

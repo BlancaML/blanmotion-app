@@ -227,7 +227,11 @@ function PlaceCard({ place: p }: { place: SavedPlace }) {
   const ask = `Find a table for 2 at ${p.name} in ${p.city} this Friday at 21:00`;
   const region = isRegion(p.region) ? p.region : null;
   return (
-    <li className="flex flex-col rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
+    // id + target: links like /places?city=Lisbon#place-12 (from the concierge) scroll to this card and highlight it.
+    <li
+      id={`place-${p.id}`}
+      className="flex scroll-mt-24 flex-col rounded-2xl border border-stone-200 bg-white p-4 shadow-sm target:border-rose-300 target:ring-4 target:ring-rose-200"
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-medium text-stone-900">

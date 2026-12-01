@@ -64,7 +64,7 @@ When the app opens `data/dev.db`, `migrate()` in `src/lib/data/sqlite.ts` checks
 2. `askConciergeAction` checks you're allowed in and works out which AI to use (`resolveConciergeEngine`): the one you picked, plus its key from `.env.local` or your browser.
 3. `findReservationOptions` (in `src/lib/services/concierge.ts`) does the thinking:
    - It reads the request: city = Barcelona, date = this Friday, time = 21:00, people = 2. It also spots a restaurant you named ("…at Brasa del Born", "Book Circolo Popolare").
-   - It picks **2–3 options**: a restaurant you named first, then **your saved restaurants** there (higher ★ first, wishes like "seafood" get a boost), then suggestions from place search if you've saved fewer than 3.
+   - It picks **5 options**: a restaurant you named first, then **your saved restaurants** there (higher ★ first, wishes like "seafood" get a boost), then new places from Gemini and Google (best-rated first) for any city.
    - If a real AI is selected and has a key, the AI ranks your saved restaurants instead. The app checks its answer (only your restaurants, a real date and time) and falls back to Demo AI if anything is off.
    - For each option, the **booking provider** says which times are free around 21:00. Times that clash with your planner are hidden.
 4. You see each option with its **booking badge** (TheFork, Reserve with Google, SevenRooms, or Phone / Email only) and clickable **time slots**.
@@ -142,7 +142,7 @@ Each idea remembers whether it's currently shown and when it was last shown. "Ne
 > I set the requirements, the two-phase plan and the constraints: a beginner-friendly setup, placeholder emails, and a clean path to Supabase. The AI proposed the structure and tables, wrote the code, tests and docs, and ran checks (type-check, lint, build, tests, and clicking through the app in a browser). I reviewed it, ran it myself, and can explain how each part works, which is what this document is for.
 
 **"Does the AI book restaurants for you?"**
-> No, on purpose. It finds 2–3 restaurants (my own saved favourites first), checks which tables are free, and hides times that clash with my calendar. I click a time, book it myself on TheFork or Google, and then press "Mark as Booked" to put it in my planner. If a place has no online booking, it prepares an email I can send myself. That's the human-in-the-loop design: the app does the searching, I make the commitment.
+> No, on purpose. It finds 5 restaurants (my own saved favourites first, then well-rated new ones from Google), suggests times to try, and hides times that clash with my calendar. I click a time, book it myself on TheFork or Google, and then press "Mark as Booked" to put it in my planner. If a place has no online booking, it prepares an email I can send myself. That's the human-in-the-loop design: the app does the searching, I make the commitment.
 
 **"Which AI does it use? Do you need to pay?"**
 > By default, a built-in "Demo AI" made of plain rules: free, no key, nothing leaves my computer. A switcher right in the concierge card lets me pick Claude, OpenAI or Gemini, and a green dot shows which ones have a key. All three sit behind the same small interface, so the reservation logic doesn't care which one is used.

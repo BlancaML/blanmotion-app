@@ -8,6 +8,7 @@ import { RecipeCard } from "@/components/Recipes";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
+import { APP_AI } from "@/lib/integrations/llm";
 import { getCategory } from "@/lib/categories";
 import { formatShort, startOfWeek, type ISODate } from "@/lib/dates";
 import { datePresets, ideaLocation, plannerChoicesFor } from "@/lib/ideas";
@@ -71,11 +72,7 @@ function RecCard({ rec, today }: { rec: Recommendation; today: ISODate }) {
 
 export default async function RecommendationsPage() {
   const { user, store, today } = await getAppContext();
-  const [picks, fridge, settings] = await Promise.all([
-    getWeeklyPicks(store, user.id),
-    store.listFridgeItems(user.id),
-    store.getSettings(user.id),
-  ]);
+  const [picks, fridge] = await Promise.all([getWeeklyPicks(store, user.id), store.listFridgeItems(user.id)]);
   const kinds: RecommendationKind[] = ["book", "place"];
 
   return (
@@ -91,7 +88,7 @@ export default async function RecommendationsPage() {
       >
       <div className="space-y-6">
         <MobileSection id="meals">
-        <Card title="Meals for the week" icon="🍽️" action={<MoreIdeasButton provider={settings.llmProvider} />}>
+        <Card title="Meals for the week" icon="🍽️" action={<MoreIdeasButton provider={APP_AI} />}>
           {picks.meal.length === 0 ? (
             <EmptyState>No meal ideas yet. Press “Get More Recommendations”.</EmptyState>
           ) : (
@@ -112,7 +109,7 @@ export default async function RecommendationsPage() {
 
         <MobileSection id="fridge">
         <Card title="What's in my fridge" icon="🧊">
-          <FridgePanel fridge={fridge} today={today} provider={settings.llmProvider} />
+          <FridgePanel fridge={fridge} today={today} provider={APP_AI} />
         </Card>
         </MobileSection>
 

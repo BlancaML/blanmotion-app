@@ -16,6 +16,8 @@ const FIELD_MASK = [
   "places.userRatingCount",
   "places.priceLevel",
   "places.addressComponents",
+  // Not requested on purpose (they're in a pricier Google tier): places.internationalPhoneNumber,
+  // places.websiteUri, places.reservable. The code below already reads them if they're ever added back.
 ].join(",");
 
 const PRICE_LEVELS: Record<string, PriceRange> = {
@@ -35,6 +37,9 @@ type GooglePlace = {
   userRatingCount?: number;
   priceLevel?: string;
   addressComponents?: { longText?: string; shortText?: string; types?: string[] }[];
+  internationalPhoneNumber?: string;
+  websiteUri?: string;
+  reservable?: boolean;
 };
 
 /**
@@ -120,12 +125,12 @@ export class GooglePlacesProvider implements PlacesProvider {
         publicRating: p.rating ?? null,
         reviewCount: p.userRatingCount ?? null,
         priceRange: (p.priceLevel && PRICE_LEVELS[p.priceLevel]) || null,
-        // Phase 2: add "places.reservable,places.nationalPhoneNumber,places.websiteUri" to the field mask
-        // to fill these in (those fields cost more per request, so they're left out for now).
         bookingPlatform: null,
         bookingUrl: null,
-        phone: null,
-        email: null,
+        phone: p.internationalPhoneNumber ?? null,
+        email: null, // Google has no email addresses
+        website: p.websiteUri && /^https?:\/\//.test(p.websiteUri) ? p.websiteUri : null,
+        reservable: typeof p.reservable === "boolean" ? p.reservable : null,
       };
     });
   }

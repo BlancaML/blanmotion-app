@@ -5,9 +5,10 @@
 
 import { useActionState, useState, useSyncExternalStore } from "react";
 import type { FormState } from "@/app/(app)/action-helpers";
-import { saveAiSettingsAction, saveAlertSettingsAction } from "@/app/(app)/settings/actions";
+import { saveAlertSettingsAction } from "@/app/(app)/settings/actions";
 import type { LlmProviderId, UserSettings } from "@/lib/data/types";
 import { browserKeyName } from "@/lib/integrations/llm/browser-key";
+import { GeminiLogo } from "./ConciergePanel";
 import { STORAGE_EVENT, subscribeStorage, useStoredValue } from "./useBrowserStorage";
 import { SubmitButton } from "./SubmitButton";
 
@@ -40,48 +41,35 @@ export type ProviderOption = {
   hasServerKey: boolean;
 };
 
-export function AiSettingsForm({ current, providers }: { current: LlmProviderId; providers: ProviderOption[] }) {
-  const [state, action] = useActionState<FormState, FormData>(saveAiSettingsAction, null);
-  const [selected, setSelected] = useState<LlmProviderId>(current);
-  const info = providers.find((p) => p.id === selected)!;
-
+/** Settings → AI: the app uses Gemini for everything; this shows whether a key is set and how to add one. */
+export function GeminiSettings({ provider }: { provider: ProviderOption }) {
+  const browserKey = useStoredValue(browserKeyName(provider.id));
+  const ready = provider.hasServerKey || Boolean(browserKey);
   return (
     <div className="space-y-4">
-      <form action={action} className="space-y-3">
-        <fieldset className="grid gap-2 sm:grid-cols-2">
-          <legend className="sr-only">AI provider</legend>
-          {providers.map((p) => (
-            <label
-              key={p.id}
-              className="flex cursor-pointer gap-3 rounded-xl border border-stone-200 p-3 has-[:checked]:border-violet-500 has-[:checked]:bg-violet-50"
+      <div className="flex items-start gap-3 rounded-xl border border-stone-200 p-3">
+        <GeminiLogo className="mt-0.5 h-7 w-7 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-stone-800">
+            Gemini (Google)
+            <span
+              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${
+                ready ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-amber-200"
+              }`}
             >
-              <input
-                type="radio"
-                name="llmProvider"
-                value={p.id}
-                checked={selected === p.id}
-                onChange={() => setSelected(p.id)}
-                className="mt-1 accent-violet-600"
-              />
-              <span>
-                <span className="block text-sm font-medium text-stone-800">{p.label}</span>
-                <span className="block text-xs text-stone-500">{p.description}</span>
-                {p.keyEnvVar && (
-                  <span className={`mt-1 block text-[11px] ${p.hasServerKey ? "text-emerald-700" : "text-stone-400"}`}>
-                    {p.hasServerKey ? `✓ Key found in .env.local (${p.keyEnvVar})` : `No ${p.keyEnvVar} in .env.local`}
-                  </span>
-                )}
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <Status state={state} />
-        <SubmitButton pendingLabel="Saving…" className="rounded-xl bg-violet-600 px-4 py-2 text-sm font-semibold text-white hover:bg-violet-700">
-          Save AI provider
-        </SubmitButton>
-      </form>
-
-      {info.keyEnvVar && <ApiKeyHelp provider={info} />}
+              {ready ? "✓ Ready" : "Needs a key"}
+            </span>
+          </p>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Finds restaurants, writes recipes from your fridge and suggests packing ideas.
+            {provider.hasServerKey ? ` Key found in .env.local (${provider.keyEnvVar}).` : browserKey ? " Using the key saved in this browser." : ""}
+          </p>
+          {!ready && (
+            <p className="mt-1 text-xs text-stone-500">Until you add a key, every feature still works with its built-in suggestions.</p>
+          )}
+        </div>
+      </div>
+      {!provider.hasServerKey && <ApiKeyHelp provider={provider} />}
     </div>
   );
 }

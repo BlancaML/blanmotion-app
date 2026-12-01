@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { headers } from "next/headers";
-import { AiSettingsForm, AlertSettingsForm, CopyButton } from "@/components/SettingsClient";
+import { AlertSettingsForm, CopyButton, GeminiSettings } from "@/components/SettingsClient";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Card, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
 import { getCalendarSync } from "@/lib/integrations/calendar";
-import { LLM_PROVIDERS, hasServerKey } from "@/lib/integrations/llm";
+import { APP_AI, getProviderInfo, hasServerKey } from "@/lib/integrations/llm";
 import { ALERT_DAY_OPTIONS } from "@/lib/services/alerts";
 import { disableCalendarFeedAction, resetCalendarFeedAction } from "./actions";
 
@@ -25,27 +25,28 @@ export default async function SettingsPage() {
   const feedUrl = feedPath ? `${protocol}://${host}${feedPath}` : null;
   const isLocal = /^(localhost|127\.|\[::1\])/.test(host);
 
-  const providers = LLM_PROVIDERS.map((p) => ({
-    id: p.id,
-    label: p.label,
-    description: p.description,
-    keyEnvVar: p.keyEnvVar,
-    defaultModel: p.defaultModel,
-    keyHelpUrl: p.keyHelpUrl,
-    hasServerKey: hasServerKey(p.id),
-  }));
+  // Only "is there a key?" goes to the browser, never the key itself.
+  const ai = getProviderInfo(APP_AI);
+  const gemini = {
+    id: ai.id,
+    label: ai.label,
+    description: ai.description,
+    keyEnvVar: ai.keyEnvVar,
+    defaultModel: ai.defaultModel,
+    keyHelpUrl: ai.keyHelpUrl,
+    hasServerKey: hasServerKey(ai.id),
+  };
 
   return (
     <>
       <PageHeader title="Settings" subtitle="AI concierge, reminders and calendar sync." />
       <div className="space-y-6">
         <section id="ai" className="scroll-mt-24">
-          <Card title="AI concierge" icon="🤖">
+          <Card title="AI" icon="✨">
             <p className="mb-4 text-sm text-stone-500">
-              Choose which AI finds restaurants and writes recipes. Whatever you pick, nothing is booked, sent or added to your
-              planner until you press a button yourself.
+              The app uses Gemini. Nothing is booked, sent or added to your planner until you press a button yourself.
             </p>
-            <AiSettingsForm current={settings.llmProvider} providers={providers} />
+            <GeminiSettings provider={gemini} />
           </Card>
         </section>
 

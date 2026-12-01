@@ -8,17 +8,16 @@ import { formatShort } from "@/lib/dates";
 import { ideaLocation, ideaToPlannerItems, ideaToWishlistPlace, withoutDuplicates } from "@/lib/ideas";
 import { FeatureNotReadyError, type DataStore, type NewPlannerItem, type Recommendation } from "@/lib/data/types";
 import { findSameTrip, packingSuggestions, validateTrip } from "@/lib/trips";
-import { resolveConciergeEngine } from "@/lib/integrations/llm";
+import { APP_AI, resolveConciergeEngine } from "@/lib/integrations/llm";
 import { RECIPES, toRecipe, validateRecipe, type Recipe } from "@/lib/recipes";
 import { groceriesFor, mealToPlannerItem, moreMealIdeas, setFridgeItem, suggestFromFridge } from "@/lib/services/meals";
 import { refreshAll, type FormState } from "../action-helpers";
 
-/** The AI chosen in Settings / the concierge switcher, plus a browser-saved key if one was sent. */
+/** The app's AI (Gemini), plus a browser-saved key if one was sent. Signed-in only. */
 async function engineFor(form: FormData | null) {
-  const { user, store } = await getAppContext();
-  const settings = await store.getSettings(user.id);
+  await getAppContext();
   const browserKey = form && typeof form.get("browserKey") === "string" ? String(form.get("browserKey")) : null;
-  return resolveConciergeEngine(null, settings.llmProvider, { browserKey });
+  return resolveConciergeEngine(APP_AI, APP_AI, { browserKey });
 }
 
 /** A recipe sent back from the page: catalogue recipes are re-read from the catalogue, others are re-checked. */

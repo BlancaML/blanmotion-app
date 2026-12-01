@@ -11,6 +11,13 @@ import { GEMINI_DEFAULT_MODEL, GeminiClient } from "./gemini";
 import { OPENAI_DEFAULT_MODEL, OpenAiClient } from "./openai";
 import type { LlmClient } from "./types";
 
+/**
+ * The AI the app uses everywhere (restaurant concierge, recipes, packing ideas).
+ * Claude and OpenAI adapters still exist, but the app only offers Gemini to keep things simple.
+ * Without a key, every feature falls back to its built-in rules.
+ */
+export const APP_AI: LlmProviderId = "gemini";
+
 export type ProviderInfo = {
   id: LlmProviderId;
   label: string;

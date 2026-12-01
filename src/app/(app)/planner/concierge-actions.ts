@@ -4,7 +4,7 @@
 
 import { getAppContext } from "@/lib/app-context";
 import { getBookingProvider } from "@/lib/integrations/booking";
-import { isLlmProviderId, resolveConciergeEngine } from "@/lib/integrations/llm";
+import { APP_AI, resolveConciergeEngine } from "@/lib/integrations/llm";
 import { getPlacesProvider } from "@/lib/integrations/places";
 import { findReservationOptions, reservationToPlannerItem, type ConciergeResult } from "@/lib/services/concierge";
 import { idFrom, refreshAll } from "../action-helpers";
@@ -15,11 +15,10 @@ export type ConfirmState = { ok: boolean; message: string; date?: string } | nul
 export async function askConciergeAction(_prev: AskState, form: FormData): Promise<AskState> {
   const { user, store, today } = await getAppContext();
   const request = String(form.get("request") ?? "");
-  const settings = await store.getSettings(user.id);
 
   // A key saved in this browser (optional) is used for this one request and never stored or logged.
   const browserKey = typeof form.get("browserKey") === "string" ? String(form.get("browserKey")) : null;
-  const { provider, llm } = resolveConciergeEngine(form.get("provider"), settings.llmProvider, { browserKey });
+  const { provider, llm } = resolveConciergeEngine(APP_AI, APP_AI, { browserKey });
 
   const result = await findReservationOptions(store, user.id, request, today, {
     llm,
@@ -28,13 +27,6 @@ export async function askConciergeAction(_prev: AskState, form: FormData): Promi
     booking: getBookingProvider(),
   });
   return { request, result };
-}
-
-/** The model switcher inside the concierge card: remembers your choice (same setting as on the Settings page). */
-export async function setConciergeProviderAction(provider: string) {
-  const { user, store } = await getAppContext();
-  if (!isLlmProviderId(provider)) return;
-  await store.updateSettings(user.id, { llmProvider: provider });
 }
 
 const text = (form: FormData, name: string, max: number) => String(form.get(name) ?? "").trim().slice(0, max);

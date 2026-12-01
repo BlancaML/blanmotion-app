@@ -15,13 +15,14 @@
 import { LlmError, errorForStatus, parseJsonText, type LlmClient, type LlmJsonRequest } from "./types";
 
 // Change with GEMINI_MODEL in .env.local. Check Google's model list for current names.
-export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash";
+// Flash-Lite: answered the concierge in ~1–2 s, while Flash took 18 s or was "overloaded" on the free plan (measured Nov 2026).
+export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 /**
  * Tried in order if the chosen model is unknown/retired (404, or 400 "model not found"), overloaded (503) or too slow.
- * "gemini-flash-latest" is Google's alias for its current Flash model. (gemini-2.5-flash isn't here: Google
+ * The "-latest" names are Google's aliases for its current models. (gemini-2.5-flash isn't here: Google
  * answers 404 "no longer available to new users" for it.)
  */
-export const GEMINI_FALLBACK_MODELS = ["gemini-3.8-flash", "gemini-flash-latest"];
+export const GEMINI_FALLBACK_MODELS = ["gemini-flash-lite-latest", "gemini-3.5-flash", "gemini-flash-latest"];
 
 export const geminiUrl = (model: string) =>
   `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -34,9 +35,9 @@ export function geminiAuthOrder(): GeminiAuthScheme[] {
 }
 
 /** How long one model gets to answer before we try the next one (Google's models can stall when overloaded). */
-export const GEMINI_TIMEOUT_MS = 30_000;
+export const GEMINI_TIMEOUT_MS = 20_000;
 /** No new model is tried after this long, so you never wait minutes (the built-in recipes answer instead). */
-export const GEMINI_TOTAL_BUDGET_MS = 25_000;
+export const GEMINI_TOTAL_BUDGET_MS = 20_000;
 
 /**
  * Gemini 3 models "think" before answering by default, which made 4 recipes take ~32 s.

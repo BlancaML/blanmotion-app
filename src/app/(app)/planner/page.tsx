@@ -10,7 +10,7 @@ import { AddPlannerItemForm } from "@/components/AddPlannerItemForm";
 import { CalendarSyncButton } from "@/components/CalendarSyncDialog";
 import { ConciergePanel } from "@/components/ConciergePanel";
 import { getAuthMode } from "@/lib/auth/config";
-import { LLM_PROVIDERS, hasServerKey } from "@/lib/integrations/llm";
+import { hasServerKey } from "@/lib/integrations/llm";
 import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
@@ -78,8 +78,7 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
   ]);
 
   const itemsByDay = new Map(groupByDate(monthItems));
-  const [settings, reservations, calendars] = await Promise.all([
-    store.getSettings(user.id),
+  const [reservations, calendars] = await Promise.all([
     store.listPlannerItems(user.id, { from: today, to: addDays(today, 60), category: "dinner", done: false }),
     store.listCalendars(user.id),
   ]);
@@ -263,14 +262,10 @@ export default async function PlannerPage({ searchParams }: PageProps<"/planner"
           <div id="concierge" className="scroll-mt-24">
             <Card title="AI restaurant concierge" icon="🤖">
               <ConciergePanel
-                provider={settings.llmProvider}
-                // Only yes/no about keys is sent to the browser, never the key itself.
-                providers={LLM_PROVIDERS.map((p) => ({
-                  id: p.id,
-                  shortLabel: p.shortLabel,
-                  hasServerKey: hasServerKey(p.id),
-                }))}
+                // Only yes/no about the key is sent to the browser, never the key itself.
+                gemini={{ id: "gemini", shortLabel: "Gemini", hasServerKey: hasServerKey("gemini") }}
                 initialRequest={ask}
+                signature={user.name}
               />
             </Card>
           </div>

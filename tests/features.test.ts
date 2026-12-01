@@ -540,12 +540,14 @@ describe("table availability (demo provider)", () => {
 });
 
 describe("concierge: availability-first options (Demo AI)", () => {
-  it("returns up to 3 saved restaurants in the city, each with free time slots", async () => {
+  it("returns 5 options: your saved restaurants in the city first, then new ones, each with times to try", async () => {
     const { brasa, taverna, veggie, bar } = await seedPlaces();
     const result = await ask("Find a top-rated spot in Barcelona for 2 people this Friday at 21:00");
     if (!result.ok) throw new Error(result.message);
     expect(result).toMatchObject({ engine: "demo", date: "2026-11-27", time: "21:00", partySize: 2, city: "Barcelona", warnings: [] });
-    expect(result.options.map((o) => o.placeId)).toEqual([brasa.id, taverna.id, veggie.id]);
+    expect(result.options).toHaveLength(5);
+    expect(result.options.slice(0, 3).map((o) => o.placeId)).toEqual([brasa.id, taverna.id, veggie.id]);
+    expect(result.options.slice(3).every((o) => o.source === "suggested")).toBe(true); // topped up with new places
     expect(result.options.map((o) => o.placeId)).not.toContain(bar.id); // bars aren't dinner reservations
     const [first] = result.options;
     expect(first).toMatchObject({ source: "saved", platform: "thefork", platformLabel: "TheFork", online: true, preferredSlot: "21:00", emailDraft: null });
@@ -610,7 +612,7 @@ describe("concierge: availability-first options (Demo AI)", () => {
       country: "United Kingdom",
       online: false,
       slots: [],
-      platformLabel: "Booking not listed",
+      platformLabel: "How to book: not saved",
     });
     expect(result.options[0].mapsLink).toContain("Circolo%20Popolare");
   });
@@ -621,7 +623,8 @@ describe("concierge: availability-first options (Demo AI)", () => {
     if (!result.ok) throw new Error(result.message);
     expect(result).toMatchObject({ city: "Barcelona", date: "2026-11-26", partySize: 5 });
     const names = result.options.map((o) => o.name);
-    expect(names).toEqual(["Koy Shunka", "Robata", "Monster Sushi"]);
+    // Every Japanese place the (offline) search knows in Barcelona; with Google there are many more, up to 5.
+    expect(names).toEqual(["Koy Shunka", "Robata", "Monster Sushi", "Carlota Akaneya"]);
     expect(result.options.map((o) => o.placeId)).not.toContain(brasa.id);
     expect(result.options.map((o) => o.placeId)).not.toContain(taverna.id);
     expect(result.options.map((o) => o.placeId)).not.toContain(veggie.id);
@@ -632,7 +635,7 @@ describe("concierge: availability-first options (Demo AI)", () => {
     const again = await ask("japanese restaurant for 5 people tomorrow in barcelona");
     if (!again.ok) throw new Error(again.message);
     expect(again.options[0]).toMatchObject({ placeId: sushi.id, online: true });
-    expect(again.options.map((o) => o.name)).toEqual(["Sushi Mar Barceloneta", "Koy Shunka", "Robata"]);
+    expect(again.options.map((o) => o.name)).toEqual(["Sushi Mar Barceloneta", "Koy Shunka", "Robata", "Monster Sushi", "Carlota Akaneya"]);
   });
 
   it("shows price range and reviews: real ones from Google, clearly-labelled AI estimates, or a link to Maps", async () => {
@@ -697,7 +700,7 @@ describe("concierge: availability-first options (Demo AI)", () => {
     expect(result.options[0]).toMatchObject({ placeId: izakaya.id, source: "saved", country: "Japan" });
     const suggested = result.options.filter((o) => o.source === "suggested");
     expect(suggested.map((o) => o.name)).toEqual(["Gonpachi Nishi-Azabu", "Ichiran Shibuya"]);
-    expect(suggested[0]).toMatchObject({ online: false, platform: null, platformLabel: "Booking not listed" });
+    expect(suggested[0]).toMatchObject({ online: false, platform: null, platformLabel: "How to book: not saved" });
     expect(suggested[0].reasons[0]).toContain("Japanese · izakaya");
   });
 
@@ -750,7 +753,7 @@ describe("concierge: switching AI providers", () => {
     await seedPlaces();
     const result = await ask("Barcelona friday", { llm: null, engine: "openai" });
     expect(result.ok && result.engine).toBe("demo");
-    expect(result.notices[0]).toBe("OpenAI needs an API key (add one in Settings), so here are Demo AI's picks.");
+    expect(result.notices[0]).toBe("OpenAI needs an API key (add one in Settings), so here are picks from your saved places.");
   });
 });
 
@@ -784,7 +787,7 @@ describe("concierge: with a real AI provider (faked)", () => {
       expect(result.options[0]).toMatchObject({ placeId: taverna.id, reasons: ["Great for groups."], preferredSlot: "20:30" });
       // Topped up with other tapas places, never the grilled-fish restaurant.
       expect(result.options.map((o) => o.placeId)).not.toContain(brasa.id);
-      expect(result.options.slice(1).map((o) => o.name)).toEqual(["Quimet & Quimet", "Bar Cañete"]);
+      expect(result.options.slice(1).map((o) => o.name)).toEqual(["El Xampanyet", "Quimet & Quimet", "Bar Cañete"]);
     }
   });
 
@@ -806,7 +809,7 @@ describe("concierge: with a real AI provider (faked)", () => {
     );
     const result = await ask("japanese restaurant for 5 people tomorrow in barcelona", { llm, engine: "gemini" });
     if (!result.ok) throw new Error(result.message);
-    expect(result.options.map((o) => o.name)).toEqual(["Koy Shunka", "Can Kenji", "Robata"]);
+    expect(result.options.map((o) => o.name)).toEqual(["Koy Shunka", "Can Kenji", "Robata", "Monster Sushi", "Carlota Akaneya"]);
     expect(result.options[0]).toMatchObject({ source: "suggested", reasons: ["Famous omakase counter.", "Recommended by Gemini · check the details on Maps."] });
     expect(result.options[1]).toMatchObject({ city: "Barcelona", country: "Spain", online: false }); // not in our list: no invented times
   });
@@ -817,7 +820,7 @@ describe("concierge: with a real AI provider (faked)", () => {
     const result = await ask("Barcelona friday", { llm });
     expect(result.ok && result.options[0].placeId).toBe(brasa.id);
     expect(result.ok && result.engine).toBe("demo");
-    expect(result.notices[0]).toBe("Claude's answer couldn't be used, so here are Demo AI's picks.");
+    expect(result.notices[0]).toBe("Claude's answer couldn't be used, so here are picks from your saved places.");
   });
 
   it("falls back to Demo AI when the provider fails", async () => {
@@ -825,7 +828,7 @@ describe("concierge: with a real AI provider (faked)", () => {
     const llm = fakeLlm(new LlmError("auth", "Claude rejected the API key (check it in Settings)."));
     const result = await ask("Barcelona friday", { llm });
     expect(result.ok).toBe(true);
-    expect(result.notices[0]).toBe("Claude didn't accept the API key (check it in Settings), so here are Demo AI's picks.");
+    expect(result.notices[0]).toBe("Claude didn't accept the API key (check it in Settings), so here are picks from your saved places.");
   });
 
   it("never shows raw HTTP status codes when a provider fails", async () => {
@@ -957,7 +960,7 @@ describe("AI provider adapters (no real network calls)", () => {
       return Response.json({ candidates: [{ content: { parts: [{ text: '```json\n{"placeId": 3}\n```' }] } }] });
     }) as unknown as typeof fetch;
     expect(await new GeminiClient({ apiKey: "g-secret", fetch: fakeFetch }).generateJson(request)).toEqual({ placeId: 3 });
-    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent");
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     expect(url).not.toContain("g-secret");
     expect(headers["x-goog-api-key"]).toBe("g-secret");
     expect(body).toEqual({
@@ -980,8 +983,8 @@ describe("AI provider adapters (no real network calls)", () => {
     expect(await new GeminiClient({ apiKey: "k", model: "gemini-2.5-flash", fetch: fakeFetch }).generateJson(request)).toEqual({ ok: true });
     expect(urls.map((u) => u.split("/models/")[1])).toEqual([
       "gemini-2.5-flash:generateContent",
-      "gemini-3.5-flash:generateContent",
-      "gemini-3.8-flash:generateContent",
+      "gemini-3.5-flash-lite:generateContent",
+      "gemini-flash-lite-latest:generateContent",
     ]);
   });
 

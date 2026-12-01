@@ -61,7 +61,11 @@ export function bookingLinkFor(place: {
   return { url: place.mapsLink, direct: false };
 }
 
-export type ReservationEmail = { to: string | null; subject: string; body: string; mailto: string };
+export type ReservationEmail = { to: string | null; subject: string; body: string; mailto: string; gmail: string | null };
+
+/** Opens Gmail's "new message" window, already filled in (to, subject, text). */
+export const gmailComposeLink = (to: string, subject: string, body: string) =>
+  `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(to)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
 /** A polite, pre-filled table request. You read it, change anything, and send it yourself. */
 export function buildReservationEmail(input: {
@@ -70,6 +74,8 @@ export function buildReservationEmail(input: {
   date: ISODate;
   time: string;
   partySize: number;
+  /** Your name, to sign the email. */
+  signature?: string | null;
 }): ReservationEmail {
   const people = `${input.partySize} ${input.partySize === 1 ? "person" : "people"}`;
   const subject = `Table request: ${people}, ${formatLong(input.date)} at ${input.time}`;
@@ -82,12 +88,11 @@ export function buildReservationEmail(input: {
     "Could you let me know if you can confirm it?",
     "",
     "Thank you very much,",
-    "[Your name]",
-    "[Your phone number]",
+    input.signature?.trim() || "[Your name]",
   ].join("\n");
   const to = input.email && isValidEmail(input.email) ? input.email : null;
   const mailto = `mailto:${to ?? ""}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  return { to, subject, body, mailto };
+  return { to, subject, body, mailto, gmail: to ? gmailComposeLink(to, subject, body) : null };
 }
 
 /** "+34 000 000 101" → "tel:+34000000101" */

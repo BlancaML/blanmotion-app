@@ -94,7 +94,7 @@ describe("Gemini API keys", () => {
 
 describe("GEMINI_MODEL fallback", () => {
   it("cleans up the model name and uses the default when it's blank", () => {
-    expect(normalizeGeminiModel(" models/gemini-3.8-flash ")).toBe("gemini-3.8-flash");
+    expect(normalizeGeminiModel(" models/gemini-3.5-flash ")).toBe("gemini-3.5-flash");
     expect(normalizeGeminiModel("")).toBe(GEMINI_DEFAULT_MODEL);
     expect(normalizeGeminiModel(undefined)).toBe(GEMINI_DEFAULT_MODEL);
   });
@@ -106,11 +106,11 @@ describe("GEMINI_MODEL fallback", () => {
       const model = url.split("/models/")[1].replace(":generateContent", "");
       models.push(model);
       if (model === GEMINI_DEFAULT_MODEL) throw Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
-      if (model === "gemini-3.8-flash") return googleError(503, "UNAVAILABLE", "This model is currently experiencing high demand.");
+      if (model === "gemini-flash-lite-latest") return googleError(503, "UNAVAILABLE", "This model is currently experiencing high demand.");
       return ok();
     }) as unknown as typeof globalThis.fetch;
     expect(await new GeminiClient({ apiKey: AQ_KEY, fetch }).generateJson(request)).toEqual({ ok: true });
-    expect(models).toEqual([GEMINI_DEFAULT_MODEL, "gemini-3.8-flash", "gemini-flash-latest"]);
+    expect(models).toEqual([GEMINI_DEFAULT_MODEL, "gemini-flash-lite-latest", "gemini-3.5-flash"]);
   });
 
   it("asks for low thinking (much faster), and asks again without it if a model refuses the setting", async () => {

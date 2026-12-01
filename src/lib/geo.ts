@@ -111,6 +111,40 @@ export function guessLocation(city: string | null | undefined): { country: strin
 /** Known city names (lower case), used to spot a city in a concierge request. */
 export const KNOWN_CITY_NAMES = Object.keys(CITY_COUNTRY);
 
+// Local and English names of the same city ("Lisboa" = "Lisbon"), so a search for one finds the other.
+const CITY_ALIASES: string[][] = [
+  ["lisbon", "lisboa"], ["seville", "sevilla"], ["rome", "roma"], ["milan", "milano"], ["florence", "firenze"],
+  ["naples", "napoli"], ["venice", "venezia"], ["turin", "torino"], ["munich", "munchen", "muenchen"], ["cologne", "koln", "koeln"],
+  ["vienna", "wien"], ["prague", "praha"], ["warsaw", "warszawa"], ["krakow", "cracow"], ["copenhagen", "kobenhavn"],
+  ["brussels", "bruxelles", "brussel"], ["athens", "athina"], ["geneva", "geneve"], ["zurich"], ["the hague", "den haag"],
+  ["new york", "new york city", "nyc", "manhattan"], ["mexico city", "ciudad de mexico", "cdmx"], ["sao paulo"],
+  ["marrakech", "marrakesh"], ["san sebastian", "donostia"], ["vitoria", "vitoria-gasteiz"], ["a coruna", "la coruna"],
+];
+
+const cityKey = (s: string) => normaliseKey(s).replace(/[^a-z0-9 -]/g, "").trim();
+
+/** All the names a city goes by ("Lisbon" → lisbon, lisboa). */
+export function cityNames(city: string): string[] {
+  const key = cityKey(city);
+  return CITY_ALIASES.find((group) => group.includes(key)) ?? [key];
+}
+
+/** Same city, ignoring accents, capitals and local vs English names: sameCity("Lisboa", "Lisbon") → true. */
+export function sameCity(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return false;
+  return cityNames(a).includes(cityKey(b));
+}
+
+/**
+ * Is a place (e.g. a Google result) really in this city? Its city must match, or its address must name the city.
+ * "Otoro, Miami Beach" is not in Atlanta, even if Google found it when searching "Otoro in Atlanta".
+ */
+export function isInCity(place: { city: string; address?: string | null }, city: string): boolean {
+  if (sameCity(place.city, city)) return true;
+  const address = ` ${cityKey(place.address ?? "").replace(/[^a-z0-9]+/g, " ")} `;
+  return cityNames(city).some((name) => address.includes(` ${name.replace(/[^a-z0-9]+/g, " ")} `));
+}
+
 export function formatLocation(p: { city: string; country: string | null }) {
   return p.country ? `${p.city}, ${p.country}` : p.city;
 }

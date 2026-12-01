@@ -8,6 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { EditTripPanel, PackingList, PackingSuggest, TripPlannerSwitch } from "@/components/TripForms";
 import { Card, EmptyState, PageHeader } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
+import { APP_AI } from "@/lib/integrations/llm";
 import { formatLong, formatShort } from "@/lib/dates";
 import { FeatureNotReadyError } from "@/lib/data/types";
 import { formatLocation } from "@/lib/geo";
@@ -39,11 +40,10 @@ export default async function TripPage({ params, searchParams }: PageProps<"/tri
   }
   if (!trip) notFound();
 
-  const [allPlans, places, packing, settings] = await Promise.all([
+  const [allPlans, places, packing] = await Promise.all([
     store.listPlannerItems(user.id, { from: trip.startDate, to: trip.endDate }),
     store.listPlaces(user.id, { city: trip.city }),
     store.listTripItems(user.id, trip.id),
-    store.getSettings(user.id),
   ]);
   // The trip's own "Trip: …" day events are shown by the Planner box, not repeated in the list of plans.
   const tripDayEvents = tripDaysInPlanner(trip, allPlans);
@@ -148,7 +148,7 @@ export default async function TripPage({ params, searchParams }: PageProps<"/tri
                 tripId={trip.id}
                 kinds={guessTripKinds(trip)}
                 weather={`${weatherLabel(weatherFor(trip.country, Number(trip.startDate.slice(5, 7))))} in ${trip.city} then`}
-                provider={settings.llmProvider}
+                provider={APP_AI}
               />
               <PackingList tripId={trip.id} items={packing} />
             </div>

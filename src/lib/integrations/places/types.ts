@@ -19,7 +19,10 @@ export type PlaceSuggestion = {
   bookingPlatform: BookingPlatform | null; // null = not known
   bookingUrl: string | null;
   phone: string | null;
-  email: string | null;
+  email: string | null; // Google never provides emails: only places you saved yourself can have one
+  website?: string | null; // the restaurant's own site (from Google)
+  /** Google says it takes reservations (its Maps page then shows "Reserve a table"). Null = unknown. */
+  reservable?: boolean | null;
 };
 
 export interface PlacesProvider {

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { getAppContext } from "@/lib/app-context";
 import { FeatureNotReadyError, type DataStore, type Trip } from "@/lib/data/types";
 import { formatShort } from "@/lib/dates";
-import { resolveConciergeEngine } from "@/lib/integrations/llm";
+import { APP_AI, resolveConciergeEngine } from "@/lib/integrations/llm";
 import { describeLlmError } from "@/lib/integrations/llm/types";
 import { isTripKind, newPackingItems, packingSuggestions, suggestPackingWithAi, type TripKind } from "@/lib/packing";
 import { findSameTrip, tripDaysInPlanner, tripPlannerItems, validateTrip } from "@/lib/trips";
@@ -129,9 +129,8 @@ export async function suggestPackingAction(_prev: FormState, form: FormData): Pr
   let fromAi: string[] = [];
   let note = "";
   if (form.get("useAi") === "1") {
-    const settings = await store.getSettings(user.id);
     const browserKey = typeof form.get("browserKey") === "string" ? String(form.get("browserKey")) : null;
-    const { llm } = resolveConciergeEngine(null, settings.llmProvider, { browserKey });
+    const { llm } = resolveConciergeEngine(APP_AI, APP_AI, { browserKey });
     if (llm) {
       try {
         fromAi = newPackingItems([...existing, ...fromRules], await suggestPackingWithAi(llm, trip, chosen, [...existing, ...fromRules]));
