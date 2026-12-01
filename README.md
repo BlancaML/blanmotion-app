@@ -285,7 +285,7 @@ Every table except `quotes` has a `user_id` column, so each person only ever see
 | `AUTH_MODE` | `demo` | `demo` = the local test buttons · `supabase` = real Google sign-in |
 | `ALLOWED_EMAILS` | `demo@example.com` | Comma-separated list of emails allowed in |
 | `DEMO_ALLOWED_EMAIL` / `DEMO_BLOCKED_EMAIL` | `demo@` / `blocked@example.com` | The two demo accounts |
-| `APP_TIMEZONE` | your computer's | The time zone used to work out "today", e.g. `Europe/Madrid`. Also added to exported calendar events. |
+| `APP_TIMEZONE` | (leave empty) | Not needed: each person automatically gets their own time zone from their browser or phone ("today", greetings, calendar sync and export), and it's remembered in their settings for the calendar feed. Only a last-resort fallback, e.g. `Europe/Madrid`. |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` | empty | Optional AI keys for the concierge. Empty = Demo AI only. |
 | `ANTHROPIC_MODEL` / `OPENAI_MODEL` / `GEMINI_MODEL` | see table above | Optional: which model each provider uses |
 | `PLACES_PROVIDER` | `demo` | `google` = search with Google Places (needs the key below) |

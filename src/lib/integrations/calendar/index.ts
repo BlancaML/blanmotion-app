@@ -33,8 +33,9 @@ export class IcsFeedSync implements CalendarSync {
   }
 }
 
-export function getCalendarSync(): CalendarSync {
-  return new IcsFeedSync({ timeZone: process.env.APP_TIMEZONE || undefined });
+/** `timeZone`: the person's own (from their browser / settings); APP_TIMEZONE is only a fallback. */
+export function getCalendarSync(timeZone?: string): CalendarSync {
+  return new IcsFeedSync({ timeZone: timeZone || process.env.APP_TIMEZONE || undefined });
 }
 
 export const ICS_HEADERS = { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "private, no-store" };

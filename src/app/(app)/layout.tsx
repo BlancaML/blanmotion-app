@@ -3,13 +3,14 @@
 
 import { AlertsMenu } from "@/components/AlertsMenu";
 import { BrowserNotifier } from "@/components/BrowserNotifier";
+import { TimeZoneSync } from "@/components/TimeZoneSync";
 import { AppShell } from "@/components/AppShell";
 import { getAppContext } from "@/lib/app-context";
 import { getLevel } from "@/lib/points";
 import { getAlerts } from "@/lib/services/alerts";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const { user, store, today } = await getAppContext();
+  const { user, store, today, timeZone } = await getAppContext();
   const [total, settings] = await Promise.all([store.sumPoints(user.id), store.getSettings(user.id)]);
   const { current } = getLevel(total);
   const alerts = await getAlerts(store, user.id, today, settings.alertDaysAhead);
@@ -25,6 +26,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <>
           <AlertsMenu alerts={alerts} enabled={settings.alertInApp} daysAhead={settings.alertDaysAhead} />
           {settings.alertBrowser && <BrowserNotifier today={today} lines={pressing} />}
+          <TimeZoneSync serverTimeZone={timeZone ?? null} />
           <span
             className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 tabular-nums shadow-sm"
             title={`Level: ${current.name}`}

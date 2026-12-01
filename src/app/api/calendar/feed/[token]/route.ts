@@ -6,6 +6,7 @@
 
 import { getSystemStore } from "@/lib/data";
 import { todayISO } from "@/lib/dates";
+import { resolveTimeZone } from "@/lib/timezone";
 import { ICS_HEADERS, getCalendarSync, isPlausibleToken } from "@/lib/integrations/calendar";
 import { getAllowedEmails, isEmailAllowed } from "@/lib/auth/config";
 
@@ -23,6 +24,9 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/calendar/fe
   const email = userId ? await store.getUserEmail(userId) : null;
   if (!userId || !isEmailAllowed(email, getAllowedEmails())) return notFound();
 
-  const ics = await getCalendarSync().buildFeed(store, userId, todayISO());
+  // No browser here: use the time zone your browser last reported (saved in your settings).
+  const settings = await store.getSettings(userId);
+  const timeZone = resolveTimeZone(null, settings.timeZone);
+  const ics = await getCalendarSync(timeZone).buildFeed(store, userId, todayISO(timeZone));
   return new Response(ics, { headers: { ...ICS_HEADERS, "Content-Disposition": 'inline; filename="daily-life-hub.ics"' } });
 }

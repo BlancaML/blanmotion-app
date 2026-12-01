@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
   alert_email_digest INTEGER NOT NULL DEFAULT 0,
   alert_days_ahead   INTEGER NOT NULL DEFAULT 7,
   calendar_token     TEXT    UNIQUE,
+  time_zone          TEXT,
   updated_at         TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -356,6 +357,7 @@ export const DEFAULT_SETTINGS: Omit<UserSettings, "userId"> = {
   alertEmailDigest: false,
   alertDaysAhead: 7,
   calendarToken: null,
+  timeZone: null,
 };
 
 const toSettings = (r: Row): UserSettings => ({
@@ -366,6 +368,7 @@ const toSettings = (r: Row): UserSettings => ({
   alertEmailDigest: r.alert_email_digest === 1,
   alertDaysAhead: r.alert_days_ahead as number,
   calendarToken: (r.calendar_token as string | null) ?? null,
+  timeZone: (r.time_zone as string | null) ?? null,
 });
 
 /**
@@ -436,6 +439,8 @@ export class SqliteStore implements DataStore {
       this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_planner_external ON planner_items (user_id, external_uid)");
       const recColumns = (this.db.prepare("PRAGMA table_info(recommendations)").all() as { name: string }[]).map((c) => c.name);
       if (!recColumns.includes("recipe_json")) this.db.exec("ALTER TABLE recommendations ADD COLUMN recipe_json TEXT");
+      const settingsColumns = (this.db.prepare("PRAGMA table_info(user_settings)").all() as { name: string }[]).map((c) => c.name);
+      if (!settingsColumns.includes("time_zone")) this.db.exec("ALTER TABLE user_settings ADD COLUMN time_zone TEXT");
       backfillPlaceLocations(this.db);
       this.db.exec("CREATE INDEX IF NOT EXISTS idx_places_user_geo ON saved_places (user_id, region, country, city)");
     })();
@@ -722,8 +727,8 @@ export class SqliteStore implements DataStore {
     this.db
       .prepare(
         `INSERT INTO user_settings
-           (user_id, llm_provider, alert_in_app, alert_browser, alert_email_digest, alert_days_ahead, calendar_token, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+           (user_id, llm_provider, alert_in_app, alert_browser, alert_email_digest, alert_days_ahead, calendar_token, time_zone, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
          ON CONFLICT (user_id) DO UPDATE SET
            llm_provider = excluded.llm_provider,
            alert_in_app = excluded.alert_in_app,
@@ -731,6 +736,7 @@ export class SqliteStore implements DataStore {
            alert_email_digest = excluded.alert_email_digest,
            alert_days_ahead = excluded.alert_days_ahead,
            calendar_token = excluded.calendar_token,
+           time_zone = excluded.time_zone,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -741,6 +747,7 @@ export class SqliteStore implements DataStore {
         next.alertEmailDigest ? 1 : 0,
         next.alertDaysAhead,
         next.calendarToken,
+        next.timeZone,
       );
     return this.getSettings(userId);
   }

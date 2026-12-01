@@ -219,6 +219,8 @@ export type UserSettings = {
   alertEmailDigest: boolean; // a daily email summary (preview only in Phase 1)
   alertDaysAhead: number; // how far ahead reminders look
   calendarToken: string | null; // secret part of the calendar feed address
+  /** Your time zone as your browser last reported it (e.g. "Europe/Madrid"), so "today" is yours everywhere. */
+  timeZone: string | null;
 };
 
 export type SettingsPatch = Partial<Omit<UserSettings, "userId">>;

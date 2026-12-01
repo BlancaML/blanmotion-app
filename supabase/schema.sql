@@ -255,6 +255,10 @@ create table if not exists public.user_settings (
   calendar_token     text unique,
   updated_at         timestamptz not null default now()
 );
+-- Your time zone as your browser last reported it ("Europe/Madrid"), for "today" and the calendar feed.
+alter table public.user_settings add column if not exists time_zone text;
+alter table public.user_settings drop constraint if exists user_settings_time_zone_check;
+alter table public.user_settings add constraint user_settings_time_zone_check check (time_zone is null or length(time_zone) <= 64);
 
 -- ---------- Row Level Security: "you only see your own rows" ----------
 

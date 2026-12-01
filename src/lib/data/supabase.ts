@@ -62,6 +62,7 @@ const DEFAULT_SETTINGS: Omit<UserSettings, "userId"> = {
   alertEmailDigest: false,
   alertDaysAhead: 7,
   calendarToken: null,
+  timeZone: null,
 };
 
 // ---------- Rows (snake_case) ↔ app objects (camelCase) ----------
@@ -251,6 +252,7 @@ export const toSettings = (r: Row): UserSettings => ({
   alertEmailDigest: Boolean(r.alert_email_digest),
   alertDaysAhead: Number(r.alert_days_ahead),
   calendarToken: str(r.calendar_token),
+  timeZone: str(r.time_zone),
 });
 
 /** "50%_off" → "50\%\_off": an exact (case-insensitive) match with ilike, no wildcards. */
@@ -517,9 +519,17 @@ export class SupabaseStore implements DataStore {
       alert_email_digest: next.alertEmailDigest,
       alert_days_ahead: next.alertDaysAhead,
       calendar_token: next.calendarToken,
+      time_zone: next.timeZone,
       updated_at: new Date().toISOString(),
     };
-    this.check("save settings", await this.db.from("user_settings").upsert(row, { onConflict: "user_id" }));
+    let result = await this.db.from("user_settings").upsert(row, { onConflict: "user_id" });
+    // Live database without the time_zone column yet (schema.sql not re-run): save the rest.
+    if (isMissingColumn(result.error, "time_zone")) {
+      const rest: Row = { ...row };
+      delete rest.time_zone;
+      result = await this.db.from("user_settings").upsert(rest, { onConflict: "user_id" });
+    }
+    this.check("save settings", result);
     return this.getSettings(userId);
   }
 

@@ -6,6 +6,7 @@ import { MobileSection, MobileSections } from "@/components/MobileSections";
 import { PlannerItemRow } from "@/components/PlannerItemRow";
 import { Card, CategoryBadge, EmptyState, PageHeader, ProgressBar, StatTile } from "@/components/ui";
 import { getAppContext } from "@/lib/app-context";
+import { hourIn } from "@/lib/timezone";
 import { formatLong, formatShort, relativeDayLabel } from "@/lib/dates";
 import { MOODS, getComingUp, getPointsSummary, isMood, pickQuote } from "@/lib/services/dashboard";
 import { getHabitViews } from "@/lib/services/habits";
@@ -14,8 +15,8 @@ import { PERFECT_DAY_BONUS } from "@/lib/points";
 /** How many "Coming up" lines to show before "+N more". */
 const COMING_UP_LIMIT = 8;
 
-function greeting() {
-  const hour = new Date().getHours();
+function greeting(timeZone: string | undefined) {
+  const hour = hourIn(timeZone);
   if (hour < 12) return "Good morning";
   if (hour < 19) return "Good afternoon";
   return "Good evening";
@@ -24,7 +25,7 @@ function greeting() {
 export default async function TodayPage({ searchParams }: PageProps<"/">) {
   const { mood: moodParam } = await searchParams;
   const mood = isMood(moodParam) ? moodParam : undefined;
-  const { user, store, today } = await getAppContext();
+  const { user, store, today, timeZone } = await getAppContext();
 
   const [habits, schedule, reminders, points, quotes] = await Promise.all([
     getHabitViews(store, user.id, today),
@@ -42,7 +43,7 @@ export default async function TodayPage({ searchParams }: PageProps<"/">) {
 
   return (
     <>
-      <PageHeader title={`${greeting()}, ${user.name}`} subtitle={formatLong(today)} />
+      <PageHeader title={`${greeting(timeZone)}, ${user.name}`} subtitle={formatLong(today)} />
 
       {/* Top stats */}
       <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">

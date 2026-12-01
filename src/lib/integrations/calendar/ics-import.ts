@@ -11,6 +11,7 @@ import { addDays, type ISODate } from "../../dates";
 
 // ---------- Time zones ----------
 
+/** Fallback only: callers pass the person's own time zone (see lib/timezone.ts). */
 export const appTimeZone = () => process.env.APP_TIMEZONE || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const pad = (n: number) => String(n).padStart(2, "0");
